@@ -11,3 +11,4 @@
 | [sipp/sipp_in_docker.md](sipp/sipp_in_docker.md) | Build a SIPp image and run UAC/UAS tests in containers |
 | [tools/tools_catalogue.md](tools/tools_catalogue.md) | What each VoIP tool is for |
 | [tools/tools_quick_reference.md](tools/tools_quick_reference.md) | Copy-paste commands |
+| [tools/nmap.md](tools/nmap.md) | Auditing SIP/TLS/STUN exposure with nmap |

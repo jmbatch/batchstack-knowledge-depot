@@ -94,7 +94,7 @@ Use a Markdown preview (VS Code: `Ctrl+Shift+V`) or browse on GitHub for the bes
 - [x] Per-folder README indexes
 - [x] Link checker + shellcheck in CI
 - [ ] Fix the navi `.cheat` files in [linux/utilities/navi/](linux/utilities/navi/): they use `{{var}}`, indented commands, and `% description` lines, but navi expects `<var>`, unindented commands, `% tags`, and `# description`. Some flags also need correcting
-- [ ] Fill in [voip/tools/nmap.md](voip/tools/nmap.md)
+- [x] Fill in [voip/tools/nmap.md](voip/tools/nmap.md)
 - [ ] Optional: publish as a static site (MkDocs Material) with search
 
 ## License and use

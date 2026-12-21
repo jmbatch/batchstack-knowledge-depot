@@ -138,8 +138,10 @@ traceroute <HOST_OR_IP>
 
 ```bash
 sudo nmap -sU -p 5060 --script sip-methods <TARGET>
-sudo nmap -sU -p 5060 --script sip-enum-users --script-args 'sip-enum-users.guess=true' <TARGET>
+sudo nmap -sU -p 5060 --script sip-enum-users --script-args 'sip-enum-users.minext=100,sip-enum-users.maxext=199' <TARGET>
 ```
+
+More in [nmap.md](nmap.md).
 
 ### ncat / socat (craft & send)
 
