@@ -1,84 +1,93 @@
-# Debian .deb Update Packages
+# Installing and Updating Local .deb Packages
 
-## Option 1 - Using dpkg
+How to install or upgrade a package from a downloaded `.deb` file, preview it, and roll back.
 
-```bash
-sudo dpkg -i package.deb
-```
+Related: [../../cheatsheets/apt.md](../../cheatsheets/apt.md)
 
-- installs or upgrades the package
-- *Does not resolve dependencies*
-- if deps are missing, fix them with:
-
-```bash
-sudo apt --fix-broken install
-```
-
-## Option 2 - Using apt (preferred)
+## Option 1: apt (preferred)
 
 ```bash
 sudo apt install ./package.deb
 ```
 
-- Handles install/upgrade and dependencies automatically
-- Works with absolute or relative paths (./ is required)
+- Installs or upgrades, **and resolves dependencies** from your configured repos.
+- A path is required so apt treats it as a file. For the current directory use `./`; absolute paths work too.
 
-Upgrade explicitly:
+Upgrade only if the package is already installed:
 
 ```bash
 sudo apt install --only-upgrade ./package.deb
 ```
 
-## Option 3 - Using gdebi (dependency resolver)
+## Option 2: dpkg (low level)
+
+```bash
+sudo dpkg -i package.deb
+```
+
+- Installs or upgrades the package.
+- **Does not resolve dependencies.** If deps are missing, the package is left unconfigured; fix with:
+
+```bash
+sudo apt --fix-broken install
+```
+
+## Option 3: gdebi (lightweight dependency resolver)
 
 ```bash
 sudo apt install gdebi-core
 sudo gdebi package.deb
 ```
 
-- installs the .deb and resolves deps
-- handy on minimal systems where you don't want to mess with apts full resolver
+- Installs the `.deb` and pulls in its dependencies.
+- Handy on minimal systems or for a clear "what will this install" prompt.
 
-## Optional stuff
+## Optional extras
 
-### Dry-run / Preview
-
-- See what would happen without installing:
+### Dry run / preview
 
 ```bash
-sudo apt instsall --simulate ./package.deb
+sudo apt install --simulate ./package.deb      # -s for short
 ```
 
-### Query and verify
-
-- Check dependencies before installing:
+### Inspect a .deb before installing
 
 ```bash
-dpkg -I package.deb | grep Depends
+dpkg -I package.deb                 # control info: version, Depends, maintainer
+dpkg -I package.deb | grep -i depends
+dpkg -c package.deb                 # list the files it would install
 ```
 
-- Check installed version:
+### Query installed state
 
 ```bash
-dpkg -l | grep packagename
+dpkg -l packagename                 # installed version (ii = installed)
+apt policy packagename              # installed vs candidate version and source repo
 ```
 
-- See upgrade candidate:
+### Rollback / downgrade
 
-```bash
-apt-cache policy packagename
-```
-
-### Rollback / Downgrade
-
-- if you need to go back to an older `.deb`:
+Install the older file. apt shows a **DOWNGRADE** warning and asks you to confirm:
 
 ```bash
 sudo apt install ./older-version.deb
 ```
 
-- or force downgrade if needed:
+With dpkg (downgrades are allowed by default; dpkg just prints a warning):
 
 ```bash
-sudo dpkg -i --force-downgrade older-version.deb
+sudo dpkg -i older-version.deb
+```
+
+Keep it from being upgraded again:
+
+```bash
+sudo apt-mark hold packagename
+```
+
+### Remove
+
+```bash
+sudo apt remove packagename         # keep config
+sudo apt purge packagename          # remove config too
 ```

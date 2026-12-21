@@ -1,70 +1,84 @@
-# Python package and environment management
+# Python Package and Environment Management
+
+Tools for installing packages, isolating environments, and managing project dependencies.
+
+| Tool | Use it for |
+| --- | --- |
+| `venv` + `pip` | Built-in; one virtual environment per project |
+| `pipx` | Installing Python **CLI tools** globally, each in its own venv |
+| `uv` | Fast all-in-one: venvs, pip-compatible installs, project management, Python versions |
+| `poetry` | Project dependency management + packaging |
+| `conda` | Python plus non-Python (C/CUDA) dependencies, data science stacks |
+
+> **Debian 12+/Ubuntu 23.04+:** `pip install` against the system Python fails with
+> `error: externally-managed-environment` (PEP 668). Install into a venv, use pipx for tools,
+> or use `apt install python3-<name>`. Don't use `--break-system-packages` unless you know why.
+
+## venv (built-in)
+
+```bash
+sudo apt install -y python3-venv     # Debian/Ubuntu need this package
+python3 -m venv .venv                # create
+source .venv/bin/activate            # activate (Linux/macOS)
+# .venv\Scripts\activate             # activate (Windows PowerShell/cmd)
+deactivate
+```
 
 ## pip
 
-- Install and manage Python packages (default in Python)
-
 ```bash
-# Example
-pip install requests # Install package
-pip list # List installed packages
-pip install -r requirements.txt # Install from file
+pip install requests                 # install a package
+pip install 'requests>=2.31,<3'      # with a version range
+pip list                             # installed packages
+pip show requests                    # details
+pip install -r requirements.txt      # install from file
+pip freeze > requirements.txt        # pin the current env
+pip install -e .                     # editable install of the current project
 ```
 
-## pipx
-
-- Install & run Python CLI tools in isolated envs
+## pipx (CLI tools)
 
 ```bash
-# Example
-pipx install black # Install tool
-pipx run pycowsay moo # Run without permanent install
-pipx uninstall black
+sudo apt install -y pipx && pipx ensurepath
+pipx install ruff                    # install a tool
+pipx run pycowsay moo                # run without installing permanently
+pipx upgrade-all
+pipx uninstall ruff
 ```
 
-### pipx quick install
+See [pipx_quick_install.md](pipx_quick_install.md) for a starter set of tools.
+
+## uv
 
 ```bash
-# Gobal dev tools
-pipx install poetry
-pipx install ruff
-pipx install black
-pipx install isort
-pipx install mypy
-pipx install httpie
-pipx install pytest
+curl -LsSf https://astral.sh/uv/install.sh | sh   # or: pipx install uv
+
+uv venv                              # create .venv
+uv pip install requests              # pip-compatible, much faster
+uv init myproject && cd myproject    # new project with pyproject.toml
+uv add requests                      # add a dependency (updates uv.lock)
+uv run python main.py                # run inside the project env
+uv python install 3.13               # manage Python versions
+uvx ruff check .                     # run a tool ad hoc (like pipx run)
 ```
 
 ## poetry
 
-- Project dependency manager + packaging
-
 ```bash
-# Example
-poetry new myproject # Create project
-poetry add requests # Add dependency
-poetry run python main.py # Run in env
-poetry shell # Activate venv
-```
-
-## venv
-
-- Built-in virtual environment manager
-
-```bash
-# Example
-python -m venv venv # Create env
-source venv/bin/activate / venv\Scripts\activate # Activate
-deactivate
+pipx install poetry
+poetry new myproject                 # create project
+poetry add requests                  # add dependency
+poetry add --group dev pytest        # dev dependency
+poetry install                       # install from poetry.lock
+poetry run python main.py            # run in the env
+eval "$(poetry env activate)"        # activate the venv (Poetry 2.x; `poetry shell` needs a plugin now)
 ```
 
 ## conda
 
-- Python + non-Python dependency/env manager (heavy-duty)
-
 ```bash
-# Example
-conda create -n myenv python=3.11
+conda create -n myenv python=3.12
 conda activate myenv
 conda install numpy
+conda env export > environment.yml
 ```

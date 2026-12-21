@@ -1,27 +1,32 @@
-# TLS in VoIP - SIP, SRTP/RTP Proxies
+# TLS in VoIP: SIP, SRTP, and RTP Proxies
+
+How TLS secures SIP signaling, how SRTP keys are exchanged, common carrier/SBC TLS failures, and a Kamailio + SIPp lab.
+
+Related: [../netops/tls/tls_overview.md](../netops/tls/tls_overview.md) (build a CA chain), [asterisk/installing_asterisk_deb.md](asterisk/installing_asterisk_deb.md)
 
 ## 1. TLS usage in VoIP
 
 - **Signaling Security**: SIP over TLS protects SIP messages from interception and tampering
 - **Media Security**: Often combined with SRTP (Secure RTP) for encrypting voice streams, SRTP keys are exchanged either:
-  - in SIP/SDP using SDES (insecure if not over TLS)
-  - via DTLS-SRTP or ZRTP for end-to-end keying
-- **Compliance**: Many providers mandate TLS + SRTP for things like HIPAA
+  - in SDP using **SDES** (`a=crypto:` lines, RFC 4568). The keys travel in the SIP message, so this is only safe over TLS
+  - via **DTLS-SRTP** (RFC 5763/5764; mandatory in WebRTC) or **ZRTP** (RFC 6189), which negotiate keys in the media path
+- **Compliance**: many providers and regulated environments (e.g. healthcare) require TLS + SRTP
 
 ## 2. TLS Certificates in the context of SIP
 
-- **Common Name (CN) or Subject Alternative Name (SAN) must match the SIP domain
+- The certificate's **Subject Alternative Name (SAN)** must match the SIP domain or host the peer connects to (RFC 5922). Many SIP stacks still fall back to the CN
 - Self-signed certs are common in lab/testing but for interop, publicly trusted CA is preferred
 - SIP proxies often use intermediate chains
-- Without the chain of trust, calls usually fail with `Certificate Unknown` or `Unknown CA`
-- **Client certs**: Sometimes used for mutual TLS (MTLS) between SBCs
+- Without the full chain, handshakes usually fail with `certificate unknown` or `unknown ca` alerts
+- **Client certs**: used for mutual TLS (mTLS) between SBCs/carriers. The cert needs the `clientAuth` EKU
 
 ## 3. SIP-TLS Negotiation Flow
 
-- **TLS Handshake**: Server presents cert -> client validates -> session key established
+- **Transport**: SIP over TLS runs on TCP port **5061** by default (`sips:` URIs or `;transport=tls`)
+- **TLS Handshake**: server presents its cert → client validates chain + name → session keys established
 - **SIP REGISTER/INVITE** happens inside the TLS tunnel
 - **SDP exchange** may include SRTP keying info
-- **RTP proxy (rtpengine, mediaproxy, Asterisk RTP)** relays encrypted streams if SRTP is used.
+- **Media**: an RTP proxy (rtpengine, or Asterisk itself as a B2BUA) relays SRTP as-is, or terminates and re-encrypts it (e.g. bridging WebRTC DTLS-SRTP to SDES-SRTP or plain RTP)
 
 ## 4. Common TLS issues in VoIP
 
@@ -50,19 +55,29 @@ openssl s_client -connect sip.example.com:5061 -servername sip.example.com
 ### Test Specific Cipher
 
 ```bash
-openssl s_client -connect sip.example.com:5061 -cipher ECDHE-RSA-AES256-GCM-SHA384
+# TLS 1.2 cipher
+openssl s_client -connect sip.example.com:5061 -servername sip.example.com -tls1_2 -cipher ECDHE-RSA-AES256-GCM-SHA384
+# TLS 1.3 suite
+openssl s_client -connect sip.example.com:5061 -servername sip.example.com -tls1_3 -ciphersuites TLS_AES_256_GCM_SHA384
 ```
 
 ### Show cert chain from Remote SIP Server
 
 ```bash
-openssl s_client -connect sip.example.com:5061 -showcerts
+openssl s_client -connect sip.example.com:5061 -servername sip.example.com -showcerts </dev/null
+```
+
+### Present a client certificate (mTLS)
+
+```bash
+openssl s_client -connect sip.example.com:5061 -servername sip.example.com \
+  -cert client.crt -key client.key -CAfile carrier-ca.crt
 ```
 
 ### Verify your own fullchain
 
 ```bash
-openssl verify -CAfile rootCA.crt fullchain.crt
+openssl verify -CAfile rootCA.crt -untrusted intermediate.crt server.crt
 ```
 
 ## 6. Practical Lab Exercise (SIP over TLS)
@@ -70,38 +85,48 @@ openssl verify -CAfile rootCA.crt fullchain.crt
 You can simulate SIP/TLS locally with SIPp + Kamailio + OpenSSL
 
 1. Generate a test CA and server cert
-2. Configure Kamailio
+   (follow section 4 of [../netops/tls/tls_overview.md](../netops/tls/tls_overview.md) with `SRV_CN=sip.localdomain`)
+
+2. Enable TLS in `kamailio.cfg` (core settings plus the `tls` module):
 
     ```cfg
-    listen=tls:0.0.0:5061
     enable_tls=yes
-    tls_verify_client=0
-    tls_require_client_certificate=0
-    tls_method=TLSv1.2
+    listen=tls:0.0.0.0:5061
+
+    loadmodule "tls.so"
+    modparam("tls", "config", "/etc/kamailio/tls.cfg")
     ```
 
-3. Set Kamailio TLS config (tls.cfg)
+3. Set the TLS profiles in `/etc/kamailio/tls.cfg`:
 
     ```ini
     [server:default]
-    method = TLSv1.2
-    verify_certificate = yes
+    method = TLSv1.2+
+    verify_certificate = no        ; set to yes + require_certificate = yes for mTLS
     require_certificate = no
     private_key = /etc/kamailio/tls/server.key
     certificate = /etc/kamailio/tls/fullchain.crt
     ca_list = /etc/kamailio/tls/rootCA.crt
+
+    [client:default]
+    method = TLSv1.2+
+    verify_certificate = yes
+    ca_list = /etc/kamailio/tls/rootCA.crt
     ```
 
-4. Test with SIPp
+    Restart Kamailio and check: `kamcmd tls.info` / `kamcmd tls.list`.
+
+4. Test with SIPp over TLS (`-t l1`; SIPp must be built with TLS support):
 
     ```bash
-    sipp -tls -sf uac_register.xml -s 1001 -ap password sip.localdomain:5061
+    sipp sip.localdomain:5061 -t l1 -sf uac_register.xml -s 1001 -au 1001 -ap password -m 1 -trace_err
     ```
 
-5. Debug with OpenSSL
+5. Debug with OpenSSL:
 
     ```bash
-    openssl s_client -connect sip.localdomain:5061 -CAfile rootCA.crt
+    openssl s_client -connect sip.localdomain:5061 -servername sip.localdomain \
+      -CAfile rootCA.crt -verify_return_error -verify_hostname sip.localdomain
     ```
 
 ## 7. What we've covered

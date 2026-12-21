@@ -1,44 +1,36 @@
-# Hyper-V lab
+# RHEL Lab on Hyper-V
+
+Build a three-VM RHEL lab (one control node, two managed nodes) on Windows Hyper-V for RHCSA practice
+and Ansible automation. Each step has GUI instructions plus PowerShell equivalents where useful.
+
+**Requirements:** Windows 10/11 **Pro, Enterprise, or Education** (Hyper-V isn't available on Home),
+CPU virtualization enabled in firmware, ~10 GB free RAM, ~120 GB disk.
 
 ---
 
-## 1. Enable Hyper-V in Windows
-
-Hyper-V is included but disabled by default.
+## 1. Enable Hyper-V
 
 Open **PowerShell as Administrator**:
 
 ```powershell
-dism.exe /Online /Enable-Feature:Microsoft-Hyper-V /All
+Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All
+# equivalent: dism.exe /Online /Enable-Feature /FeatureName:Microsoft-Hyper-V /All
 ```
 
 Reboot when prompted.
 
-Alternatively:
-
-```text
-Control Panel
- → Programs
- → Turn Windows features on or off
- → Enable Hyper-V
-```
-
-Install both:
-
-* Hyper-V Platform
-* Hyper-V Management Tools
+GUI alternative: **Control Panel → Programs → Turn Windows features on or off → Hyper-V**, and tick both
+**Hyper-V Platform** and **Hyper-V Management Tools**.
 
 ---
 
 ## 2. Verify virtualization support
 
-Run:
-
 ```powershell
-systeminfo
+systeminfo | Select-String "Hyper-V"
 ```
 
-You should see:
+Before Hyper-V is enabled you should see:
 
 ```text
 Hyper-V Requirements:
@@ -47,258 +39,205 @@ Hyper-V Requirements:
   Second Level Address Translation: Yes
 ```
 
-If **Virtualization Enabled In Firmware = No**, enable **SVM** in BIOS.
+After it's enabled (or if WSL2 is already in use), this changes to
+`A hypervisor has been detected. Features required for Hyper-V will not be displayed.`, which is fine.
+
+If **Virtualization Enabled In Firmware = No**, enable it in BIOS/UEFI: **Intel VT-x** on Intel or **SVM / AMD-V** on AMD.
 
 ---
 
-## 3. Install Hyper-V Manager
+## 3. Open Hyper-V Manager
 
-Open:
-
-```text
-Start → Hyper-V Manager
-```
-
-This becomes your control panel for the lab.
+It's installed with the feature: **Start → Hyper-V Manager**. This is your control panel for the lab.
 
 ---
 
-## 4. Design the lab architecture first
-
-Instead of random VMs, build a **structured environment**.
+## 4. Lab architecture
 
 ```text
-                (External Network)
-                        |
-                Hyper-V External Switch
-                        |
-                   rhel-control
-                        |
-              ---------------------
-              |                   |
-          rhel-node1          rhel-node2
-              |                   |
-              --------lab-data-----
+                 Home LAN / Internet
+                         |
+          [lab-external]  (External switch, DHCP from your router)
+              |               |               |
+        rhel-control      rhel-node1      rhel-node2
+              |               |               |
+          [lab-mgmt]  10.10.10.0/24  (Internal switch: SSH/Ansible)
+              |               |               |
+          [lab-data]  10.20.20.0/24  (Private switch: services/clustering)
 ```
 
-You will use **two virtual networks**.
+| Network | Hyper-V switch type | Purpose | Addressing |
+| --- | --- | --- | --- |
+| lab-external | External (bridged to your NIC) | Internet, dnf repos, SSH from your desk | DHCP from your router |
+| lab-mgmt | Internal (VMs + Windows host) | SSH / Ansible / Cockpit | Static 10.10.10.0/24 |
+| lab-data | Private (VMs only) | Service traffic, clustering, isolation exercises | Static 10.20.20.0/24 |
 
-| Network  | Purpose               | Example CIDR  |
-| -------- | --------------------- | ------------- |
-| lab-mgmt | SSH / administration  | 10.10.10.0/24 |
-| lab-data | services / clustering | 10.20.20.0/24 |
+Static lab addresses go on the **internal/private** switches only. Putting static 10.x addresses on
+the external switch would collide with your home network's DHCP range.
 
-This lets you practice:
-
-* routing
-* firewalld
-* service isolation
-* multi-interface hosts
+This lets you practice routing, firewalld zones, service isolation, and multi-interface hosts.
 
 ---
 
 ## 5. Create virtual switches
 
-In **Hyper-V Manager → Virtual Switch Manager**
+**Hyper-V Manager → Virtual Switch Manager**, or PowerShell (as Administrator):
 
-Create two switches.
+```powershell
+Get-NetAdapter                                  # find your physical NIC name
+New-VMSwitch -Name "lab-external" -NetAdapterName "Ethernet" -AllowManagementOS $true
+New-VMSwitch -Name "lab-mgmt" -SwitchType Internal
+New-VMSwitch -Name "lab-data" -SwitchType Private
 
-## External switch
-
-```text
-Name: lab-external
-Type: External
-Adapter: your physical NIC
+# Give the Windows host an IP on lab-mgmt so you can SSH to VMs directly
+New-NetIPAddress -InterfaceAlias "vEthernet (lab-mgmt)" -IPAddress 10.10.10.1 -PrefixLength 24
 ```
 
-Purpose:
-
-* internet access
-* yum/dnf repositories
-* SSH from host
+> **Wi-Fi only?** External switches on wireless adapters are often unreliable. Use Hyper-V's built-in
+> **Default Switch** (NAT with internet access) instead of `lab-external`.
 
 ---
 
-## Internal switch
-
-```text
-Name: lab-internal
-Type: Internal
-```
-
-Purpose:
-
-* isolated lab network
-
-Windows will create a new adapter automatically.
-
----
-
-## 6. Prepare storage for VMs
-
-Create a directory for the lab.
-
-Example:
-
-```text
-D:\hyperv-labs\rhel
-```
-
-Inside:
+## 6. Prepare storage
 
 ```text
 D:\hyperv-labs
  └─ rhel
-     ├─ base-images
+     ├─ base-images      # ISOs
      ├─ control
      ├─ node1
      └─ node2
 ```
 
-Keeping VMs organized prevents chaos later.
+```powershell
+New-Item -ItemType Directory -Force -Path D:\hyperv-labs\rhel\base-images, D:\hyperv-labs\rhel\control, D:\hyperv-labs\rhel\node1, D:\hyperv-labs\rhel\node2
+```
 
 ---
 
 ## 7. Download RHEL
 
-Get the ISO from Red Hat:
+1. Join the free **Red Hat Developer** program (no-cost subscription, up to 16 systems): <https://developers.redhat.com/products/rhel/download>
+2. Download the **RHEL 9.x or 10.x x86_64 DVD ISO** (the full DVD lets you install offline. The *boot* ISO needs network repos during install).
+3. Save it to `D:\hyperv-labs\rhel\base-images`.
 
-```text
-https://developers.redhat.com/products/rhel/download
-```
-
-Download:
-
-```text
-RHEL 9.x x86_64 boot ISO
-```
-
-Put it in:
-
-```text
-D:\hyperv-labs\rhel\base-images
-```
+The RHCSA (EX200) exam tracks a specific RHEL major version. Check the current exam objectives and use that version.
 
 ---
 
 ## 8. Create the control node VM
 
-In **Hyper-V Manager → New → Virtual Machine**
+| Option | Value |
+| --- | --- |
+| Generation | **Generation 2** |
+| Memory | 4096 MB (Dynamic Memory OK) |
+| vCPU | 2 |
+| Disk | 40 GB (dynamically expanding VHDX) |
+| Network adapters | lab-external, lab-mgmt, lab-data |
 
-Settings:
+> **Important: Secure Boot template.** Gen 2 VMs default to the *Microsoft Windows* Secure Boot
+> template, and RHEL **won't boot** with it. In **VM Settings → Security**, set the template to
+> **Microsoft UEFI Certificate Authority** (or disable Secure Boot).
 
-| Option         | Value        |
-| -------------- | ------------ |
-| Generation     | Generation 2 |
-| Memory         | 4096 MB      |
-| Dynamic Memory | Enabled      |
-| CPU            | 2            |
-| Disk           | 40 GB        |
-| Network        | lab-external |
+PowerShell equivalent:
 
-Attach the ISO.
+```powershell
+$vm = "rhel-control"; $path = "D:\hyperv-labs\rhel\control"
+New-VM -Name $vm -Generation 2 -MemoryStartupBytes 4GB -Path $path `
+  -NewVHDPath "$path\$vm.vhdx" -NewVHDSizeBytes 40GB -SwitchName "lab-external"
+Set-VMProcessor -VMName $vm -Count 2
+Set-VMMemory -VMName $vm -DynamicMemoryEnabled $true -MinimumBytes 2GB -MaximumBytes 4GB
+Add-VMNetworkAdapter -VMName $vm -SwitchName "lab-mgmt"
+Add-VMNetworkAdapter -VMName $vm -SwitchName "lab-data"
+Set-VMFirmware -VMName $vm -SecureBootTemplate "MicrosoftUEFICertificateAuthority"
+Add-VMDvdDrive -VMName $vm -Path "D:\hyperv-labs\rhel\base-images\rhel-9.x-x86_64-dvd.iso"
+Set-VMFirmware -VMName $vm -FirstBootDevice (Get-VMDvdDrive -VMName $vm)
+Start-VM $vm; vmconnect localhost $vm
+```
 
-Start the VM and install RHEL normally.
+Install RHEL normally (a "Server" or "Minimal" base environment is fine). Create an admin user
+and tick **Make this user administrator** (adds it to `wheel`).
 
 ---
 
-## 9. Configure control node networking
+## 9. Register the system
 
-After install:
-
-Check interfaces:
+Without a registered subscription, `dnf` has **no repositories**:
 
 ```bash
-ip a
-```
-
-Typical layout:
-
-```text
-eth0 → lab-external
-eth1 → lab-internal
-```
-
-Add the second adapter in Hyper-V:
-
-```text
-Settings → Add Network Adapter → lab-internal
-```
-
-Configure static IP:
-
-Example:
-
-```text
-10.10.10.10   management
-10.20.20.10   internal
+sudo rhc connect -u <redhat-username> -p '<password>'      # RHEL 9.x+/10 (also enables Insights)
+# or the classic way:
+sudo subscription-manager register --username <redhat-username>
+sudo subscription-manager status
+dnf repolist      # should list BaseOS and AppStream
 ```
 
 ---
 
-## 10. Install useful tooling on control node
+## 10. Configure control node networking
+
+Check interfaces (names vary, e.g. `eth0`/`eth1`/`eth2` on Hyper-V):
+
+```bash
+ip -br addr
+nmcli device status
+```
+
+Match each interface to its switch by MAC address (`Get-VMNetworkAdapter -VMName rhel-control` in
+PowerShell shows each adapter's MAC and switch).
+
+Assign static IPs on the lab networks with NetworkManager:
+
+```bash
+# lab-mgmt (adjust the interface name)
+sudo nmcli con add type ethernet ifname eth1 con-name lab-mgmt \
+  ipv4.method manual ipv4.addresses 10.10.10.10/24 ipv6.method disabled
+# lab-data
+sudo nmcli con add type ethernet ifname eth2 con-name lab-data \
+  ipv4.method manual ipv4.addresses 10.20.20.10/24 ipv6.method disabled
+sudo nmcli con up lab-mgmt && sudo nmcli con up lab-data
+ip -br addr
+```
+
+No gateway on the lab networks: internet traffic keeps using the external interface's DHCP default route.
+
+---
+
+## 11. Install useful tooling on the control node
 
 ```bash
 sudo dnf update -y
-sudo dnf install -y \
-vim \
-git \
-tmux \
-bash-completion \
-ansible-core \
-cockpit
-```
-
-Enable cockpit:
-
-```bash
+sudo dnf install -y vim git tmux bash-completion ansible-core cockpit
 sudo systemctl enable --now cockpit.socket
+sudo firewall-cmd --permanent --add-service=cockpit && sudo firewall-cmd --reload
 ```
+
+Cockpit is then at `https://10.10.10.10:9090` from the Windows host.
 
 ---
 
-## 11. Create worker nodes
+## 12. Create worker nodes
 
-Create two more VMs.
+Repeat steps 8–10 for `rhel-node1` and `rhel-node2` with lighter settings:
 
-## rhel-node1
+| Setting | Value |
+| --- | --- |
+| vCPU | 2 |
+| RAM | 2048 MB |
+| Disk | 30 GB |
+| Network adapters | lab-external, lab-mgmt, lab-data |
 
-| Setting | Value   |
-| ------- | ------- |
-| CPU     | 2       |
-| RAM     | 2048 MB |
-| Disk    | 30 GB   |
+Static IPs:
 
-## rhel-node2
+| Host | lab-mgmt | lab-data |
+| --- | --- | --- |
+| rhel-control | 10.10.10.10 | 10.20.20.10 |
+| rhel-node1 | 10.10.10.21 | 10.20.20.21 |
+| rhel-node2 | 10.10.10.22 | 10.20.20.22 |
 
-Same settings.
-
-Each VM should have:
-
-```text
-lab-external
-lab-internal
-```
-
----
-
-## 12. Configure static IPs
-
-Example:
-
-## node1
-
-```text
-10.10.10.21
-10.20.20.21
-```
-
-### node2
-
-```text
-10.10.10.22
-10.20.20.22
-```
+> Tip: install one node, run `sudo subscription-manager unregister` + clean up, shut it down, and use
+> it as a template (copy the VHDX) to save time. Remember to change the hostname and machine-id
+> (`sudo rm /etc/machine-id && sudo systemd-machine-id-setup`) on each clone.
 
 ---
 
@@ -307,79 +246,73 @@ Example:
 On each system:
 
 ```bash
-sudo hostnamectl set-hostname rhel-node1
+sudo hostnamectl set-hostname rhel-node1      # rhel-control / rhel-node2 respectively
 ```
 
-Add entries on all nodes:
+Add entries to `/etc/hosts` on **all** nodes:
 
-```text
-/etc/hosts
-```
-
-Example:
-
-```text
+```bash
+sudo tee -a /etc/hosts > /dev/null <<'EOF'
 10.10.10.10 rhel-control
 10.10.10.21 rhel-node1
 10.10.10.22 rhel-node2
+EOF
 ```
 
 ---
 
 ## 14. Configure SSH key access
 
-On control node:
+On the control node, as your admin user:
 
 ```bash
-ssh-keygen
-```
-
-Copy key:
-
-```bash
+ssh-keygen -t ed25519
 ssh-copy-id rhel-node1
 ssh-copy-id rhel-node2
+ssh rhel-node1 hostname      # should not prompt for a password
 ```
 
-Now the control node can manage everything.
+See [ssh/passwordless_ssh_auth.md](ssh/passwordless_ssh_auth.md) for details.
 
 ---
 
 ## 15. Create an Ansible inventory
 
-On control node:
+On the control node:
 
-```text
-~/inventory
-```
-
-```text
+```bash
+mkdir -p ~/lab && cd ~/lab
+cat > inventory <<'EOF'
 [servers]
 rhel-node1
 rhel-node2
+EOF
+
+cat > ansible.cfg <<'EOF'
+[defaults]
+inventory = ./inventory
+EOF
+
+ansible all -m ping             # uses ./ansible.cfg → ./inventory
+ansible all -b -K -a "dnf -q check-update"   # -K: sudo password
 ```
 
-Test:
-
-```bash
-ansible all -m ping
-```
+Next: [../devops/ansible/README.md](../devops/ansible/README.md).
 
 ---
 
-## 16. Take a VM snapshot
+## 16. Take checkpoints (snapshots)
 
-In Hyper-V:
+**Right-click VM → Checkpoint**, or:
 
-```text
-Right click VM → Checkpoint
+```powershell
+Get-VM rhel-* | Checkpoint-VM -SnapshotName "clean-install"
+Restore-VMCheckpoint -VMName rhel-node1 -Name "clean-install" -Confirm:$false
 ```
 
-Do this after a clean install.
+Take one after a clean install. Checkpoints are extremely useful for:
 
-Snapshots are extremely useful for:
-
-* practicing system breakage
+* practicing system breakage and recovery (root password reset, broken fstab)
 * SELinux experiments
 * storage labs
 
@@ -389,94 +322,53 @@ Snapshots are extremely useful for:
 
 With this architecture you can practice nearly every RHCSA topic.
 
-Examples:
+| Area | Topics |
+| --- | --- |
+| Storage | partitioning, LVM (create/extend/resize), Stratis, swap, NFS/autofs mounts, VDO via LVM (`lvcreate --type vdo`) |
+| Networking | `nmcli`, bonding/teaming, VLANs, static routes, firewalld zones |
+| Security | SELinux contexts/booleans/ports (`semanage`, `restorecon`), `auditd`, sudo rules |
+| Services | systemd units/targets, `chronyd`, scheduled jobs (cron/systemd timers), containers with Podman |
+| Automation | Ansible playbooks, provisioning, config enforcement |
 
-## storage labs
+Add extra virtual disks to nodes for storage labs:
 
-```text
-LVM
-Stratis
-VDO
-filesystem resizing
-```
-
-### networking labs
-
-```text
-nmcli
-bonding
-VLANs
-static routes
-firewalld zones
-```
-
-### security labs
-
-```text
-SELinux policies
-auditd
-sudo rules
-```
-
-### automation
-
-```text
-Ansible playbooks
-system provisioning
-config enforcement
+```powershell
+New-VHD -Path D:\hyperv-labs\rhel\node1\data1.vhdx -SizeBytes 10GB -Dynamic
+Add-VMHardDiskDrive -VMName rhel-node1 -Path D:\hyperv-labs\rhel\node1\data1.vhdx
 ```
 
 ---
 
-## 18. VM resource usage
+## 18. Resource usage
 
-Typical consumption:
+| VM | RAM | vCPU |
+| --- | --- | --- |
+| control | 4 GB | 2 |
+| node1 | 2 GB | 2 |
+| node2 | 2 GB | 2 |
+| **Total** | **~8 GB** | **6** |
 
-| VM      | RAM | CPU |
-| ------- | --- | --- |
-| control | 4GB | 2   |
-| node1   | 2GB | 2   |
-| node2   | 2GB | 2   |
-
-Total:
-
-```text
-~8GB RAM
-~6 vCPU
-```
-
-Your system could easily run **10–15 VMs**.
+vCPUs can be over-committed. RAM is the real limit, so leave at least 4–6 GB for Windows.
 
 ---
 
-## 19. Optional expansion (very useful)
+## 19. Optional expansion
 
-Add later:
+| VM | Purpose |
+| --- | --- |
+| freeipa | Identity management (LDAP/Kerberos/DNS) |
+| gitlab / gitea | Repos and CI for your automation |
+| nfs-server | Shared storage |
+| monitoring | Prometheus / Grafana |
 
-| VM         | Purpose             |
-| ---------- | ------------------- |
-| freeipa    | identity management |
-| gitlab     | automation repos    |
-| nfs-server | shared storage      |
-| monitoring | prometheus/grafana  |
-
-This turns your laptop into a **tiny enterprise environment**.
+This turns your workstation into a **tiny enterprise environment**.
 
 ---
 
-## One subtle but powerful idea
+## A guiding idea
 
-Treat your control node like **a real infrastructure control plane**.
+Treat the control node like **a real infrastructure control plane**. Everything (SSH, Ansible, Git,
+automation) happens from there.
 
-Everything happens from there:
-
-```text
-SSH
-Ansible
-Git
-automation
-```
-
-Now the lab stops being “three VMs” and becomes **a miniature datacenter under your command**.
-
-A strange and satisfying moment happens the first time you destroy every node and rebuild them automatically with Ansible. At that point you are no longer administering machines—you are administering *systems*.
+The first time you destroy every node and rebuild them automatically with Ansible, you stop
+administering individual machines and start administering *systems*.

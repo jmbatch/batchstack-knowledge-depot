@@ -1,0 +1,23 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Output of the lab scripts when run from the repo root
+ansible-lab/
+ansible-lab-local/
+
+# Never commit secrets or lab keys
+*.pem
+*.key
+*.p12
+*.vault_pass*
+.env

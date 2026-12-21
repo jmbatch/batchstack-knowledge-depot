@@ -1,13 +1,16 @@
-# SDNE Tools — Quick Reference Cheatsheet
+# VoIP & Network Engineering Tools: Quick Reference
+
+Copy-paste commands for the tools in [tools_catalogue.md](tools_catalogue.md). Placeholders look like `<DEST_IP>`.
 
 ## SIP / VoIP Tools
 
 ### SIPp (traffic generator)
 
-* **Quick OPTIONS probe (built‑in scenario):**
+* **OPTIONS probe:** SIPp has no built-in OPTIONS scenario, so use an XML file (start from `sipp -sd uac`), or use `sipsak`:
 
   ```bash
-  sipp <DEST_IP>:<PORT> -sn options -s <EXT_OR_USER> -r 1 -m 1 -trace_err -trace_msg
+  sipp <DEST_IP>:<PORT> -sf options.xml -s <EXT_OR_USER> -m 1 -trace_err -trace_msg
+  sipsak -vv -s sip:<EXT_OR_USER>@<DEST_IP>:<PORT>
   ```
 
 * **Basic INVITE call (UAC built‑in):**
@@ -19,7 +22,7 @@
 * **TLS (if server supports it):**
 
   ```bash
-  sipp <DEST_IP>:<TLS_PORT> -tls -sn options -s <EXT>
+  sipp <DEST_IP>:<TLS_PORT> -t l1 -sn uac -s <EXT> -m 1 -trace_err
   ```
 
 * **Custom scenario file:**
@@ -32,7 +35,7 @@
 * **Bind to local IP/port:**
 
   ```bash
-  sipp <DEST_IP>:<PORT> -i <LOCAL_IP> -p <LOCAL_PORT> -sn options
+  sipp <DEST_IP>:<PORT> -i <LOCAL_IP> -p <LOCAL_PORT> -sn uac -m 1
   ```
 
 ### sngrep (ladder view of SIP)
@@ -43,10 +46,10 @@
   sudo sngrep -d any
   ```
 
-* **Filter by host/port:**
+* **Filter by host/port (BPF filter goes after the match expression, which can be empty):**
 
   ```bash
-  sudo sngrep -d any "host <IP> or port 5060"
+  sudo sngrep -d any "" "host <IP> or port 5060"
   ```
 
 * **Open a PCAP:**
@@ -55,7 +58,7 @@
   sngrep -I capture.pcap
   ```
 
-* **Save selected calls (F8 in UI) or export to PCAP/ASCII.**
+* **Save calls:** select with Space, then **F2** to save as PCAP/TXT. Or capture straight to a file: `sudo sngrep -d any -O out.pcap`.
 
 ### SIPVicious (svmap et al.)
 
@@ -94,7 +97,7 @@
 * **See SIP requests/responses with endpoints:**
 
   ```bash
-  tshark -i any -f 'port 5060' -Y 'sip' \
+  sudo tshark -i any -f 'port 5060' -Y 'sip' \
     -T fields -e frame.time -e ip.src -e udp.srcport -e ip.dst -e udp.dstport \
     -e sip.Method -e sip.Status-Code
   ```
@@ -143,22 +146,24 @@ sudo nmap -sU -p 5060 --script sip-enum-users --script-args 'sip-enum-users.gues
 * **Send a raw SIP OPTIONS (UDP) with ncat:**
 
   ```bash
-  {
-    echo "OPTIONS sip:<DEST_IP> SIP/2.0";
-    echo "Via: SIP/2.0/UDP <LOCAL_IP>:<LOCAL_PORT>;branch=z9hG4bK-$(date +%s)";
-    echo "Max-Forwards: 70";
-    echo "To: <sip:<DEST_IP>>";
-    echo "From: <sip:probe@client.local>;tag=$(date +%s)";
-    echo "Call-ID: $RANDOM$RANDOM@client";
-    echo "CSeq: 1 OPTIONS";
-    echo "Contact: <sip:probe@<LOCAL_IP>:<LOCAL_PORT>>";
-    echo "Content-Length: 0"; echo;
-  } | ncat -u <DEST_IP> 5060
+  # SIP requires CRLF line endings; printf '\r\n' guarantees them
+  printf '%s\r\n' \
+    "OPTIONS sip:<DEST_IP> SIP/2.0" \
+    "Via: SIP/2.0/UDP <LOCAL_IP>:<LOCAL_PORT>;branch=z9hG4bK-$(date +%s)" \
+    "Max-Forwards: 70" \
+    "To: <sip:<DEST_IP>>" \
+    "From: <sip:probe@client.local>;tag=$(date +%s)" \
+    "Call-ID: $RANDOM$RANDOM@client" \
+    "CSeq: 1 OPTIONS" \
+    "Contact: <sip:probe@<LOCAL_IP>:<LOCAL_PORT>>" \
+    "Content-Length: 0" \
+    "" | ncat -u -p <LOCAL_PORT> <DEST_IP> 5060
   ```
 
 * **TCP with socat:**
 
   ```bash
+  # the heredoc uses LF endings; most stacks accept it, strict ones need CRLF (pipe through: sed 's/$/\r/')
   socat - TCP:<DEST_IP>:5060 <<'EOF'
   OPTIONS sip:<DEST_IP> SIP/2.0
   Via: SIP/2.0/TCP <LOCAL_IP>:<LOCAL_PORT>;branch=z9hG4bK-123
@@ -207,8 +212,8 @@ jq '.items[] | {id, name, enabled}' data.json
 
 ```bash
 rg -n "Contact:"         # recursive search with line numbers
-fd "*.pcap"              # fast find files by glob
-bat -p file.json          # pretty-print with syntax highlight
+fd -e pcap               # find files by extension (fd patterns are regex; use -g for globs)
+bat -p file.json         # syntax-highlighted view (batcat on Debian/Ubuntu)
 history | fzf             # fuzzy-pick a recent command
 ```
 
@@ -216,7 +221,7 @@ history | fzf             # fuzzy-pick a recent command
 
 ```bash
 tmux new -s voip
-# keys: Ctrl-b c (new window) | % (split vert) | " (split horiz) | d (detach) | [ (copy mode)
+# keys: Ctrl-b c (new window) | % (split left/right) | " (split top/bottom) | d (detach) | [ (copy mode)
 ```
 
 ### git (sane defaults)
@@ -248,7 +253,7 @@ resolvectl status || cat /etc/resolv.conf
 
 ```bash
 pjsua --id sip:me@client --registrar sip:<REGISTRAR_IP> \
-      --realm * --username <USER> --password <PASS>
+      --realm '*' --username <USER> --password <PASS>    # quote '*' so the shell doesn't glob it
 # Or quick call:
 pjsua sip:<DEST_IP>
 ```
@@ -256,5 +261,5 @@ pjsua sip:<DEST_IP>
 ### Notes
 
 * Many commands require `sudo` for raw sockets or capture.
-* In WSL, add your user to `wireshark` group to capture without sudo (then restart shell).
+* To capture without sudo: `sudo dpkg-reconfigure wireshark-common` (answer Yes), `sudo usermod -aG wireshark $USER`, then log out and back in.
 * For TLS scenarios (SIP over TLS), ensure certs/ciphers are accepted by the target and your tool (SIPp) is built with OpenSSL support.

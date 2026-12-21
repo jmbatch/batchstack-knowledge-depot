@@ -1,3 +1,5 @@
+"use client";
+
 import { useMemo } from "react";
 import { ArrowRight, Boxes, Cog, PlayCircle, Eye, Network, Database, GitBranch, Server, FlaskConical, Layers, Wrench } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";

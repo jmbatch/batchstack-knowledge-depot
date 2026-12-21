@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# ansible_project_init.sh: scaffold a starter Ansible project.
+#
+# Creates ansible.cfg, a lab inventory with group/host vars, three roles
+# (common, ssh_hardening, apt_patching), example playbooks, requirements.yml,
+# a Makefile, and a README.
+#
+# Usage: ./ansible_project_init.sh [PROJECT_NAME] [--force]
 set -euo pipefail
 
 PROJECT_NAME="ansible-lab"
@@ -6,72 +13,95 @@ FORCE=0
 
 usage() {
   cat <<USAGE
-Usage: $0 [PROJECT_NAME] [--force]
+Usage: $(basename "$0") [PROJECT_NAME] [--force]
 
-Creates an Ansible starter repo with roles for common, ssh_hardening, apt_patching,
-plus inventories/lab and example playbooks.
+Creates an Ansible starter project with roles for common, ssh_hardening and
+apt_patching, plus inventories/lab, example playbooks, and a Makefile.
+
+Options:
+  --force     Overwrite files that already exist
+  -h, --help  Show this help
 
 Examples:
-  $0
-  $0 my-ansible
-  $0 --force
+  $(basename "$0")                 # creates ./ansible-lab
+  $(basename "$0") my-ansible      # creates ./my-ansible
+  $(basename "$0") my-ansible --force
 USAGE
 }
 
-# Parse args
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
     -h|--help) usage; exit 0 ;;
+    -*) echo "Unknown option: $arg" >&2; usage >&2; exit 1 ;;
     *) PROJECT_NAME="$arg" ;;
   esac
 done
 
 ROOT="$PWD/$PROJECT_NAME"
 
-# Helpers
+# write_file <path>: writes stdin to <path> unless it exists (and --force not given).
 write_file() {
   local path="$1"
-  local name="$2"
   if [[ -e "$path" && $FORCE -ne 1 ]]; then
-    echo "skip: $path (exists; use --force to overwrite)"
+    echo "skip:  $path (exists; use --force to overwrite)"
+    cat > /dev/null   # drain stdin
     return 0
   fi
   mkdir -p "$(dirname "$path")"
-  cat > "$path" <<"EOF"
-${!name}
-EOF
+  cat > "$path"
   echo "write: $path"
 }
 
 ensure_dir() {
-  mkdir -p "$1"
-  echo "mkdir: $1"
+  mkdir -p "$@"
+  for d in "$@"; do echo "mkdir: $d"; done
 }
 
-# ---- File content variables (HEREDOCs) ----
+# ---- Directory tree ---------------------------------------------------------
+ensure_dir \
+  "$ROOT/inventories/lab/group_vars" \
+  "$ROOT/inventories/lab/host_vars" \
+  "$ROOT"/roles/common/{defaults,tasks,handlers} \
+  "$ROOT"/roles/ssh_hardening/{defaults,tasks,templates,handlers} \
+  "$ROOT"/roles/apt_patching/{defaults,tasks} \
+  "$ROOT/playbooks"
 
-read -r -d '' ANSIBLE_CFG <<'EOF'
+# ---- Config -----------------------------------------------------------------
+write_file "$ROOT/ansible.cfg" <<'EOF'
 [defaults]
 inventory = inventories/lab/hosts.ini
 roles_path = roles
-host_key_checking = False
+collections_path = collections
 retry_files_enabled = False
 forks = 20
 timeout = 30
 gathering = smart
 fact_caching = jsonfile
 fact_caching_connection = .facts
-stdout_callback = yaml
-interpreter_python = auto
-deprecation_warnings = False
+fact_caching_timeout = 86400
+interpreter_python = auto_silent
+# Human-readable task output (ansible-core 2.13+)
+callback_result_format = yaml
+# Lab convenience only: disables SSH host key verification (MITM risk)
+host_key_checking = False
 
 [ssh_connection]
 pipelining = True
 ssh_args = -o ControlMaster=auto -o ControlPersist=60s -o ServerAliveInterval=30
 EOF
 
-read -r -d '' HOSTS_INI <<'EOF'
+write_file "$ROOT/.gitignore" <<'EOF'
+.facts/
+.venv/
+collections/
+*.retry
+*.vault_pass*
+EOF
+
+# ---- Inventory --------------------------------------------------------------
+write_file "$ROOT/inventories/lab/hosts.ini" <<'EOF'
+# Replace the example IPs (192.0.2.0/24 is a documentation range) with your hosts.
 [debian]
 voip-staging-01 ansible_host=192.0.2.21
 voip-staging-02 ansible_host=192.0.2.22
@@ -81,12 +111,13 @@ web-01 ansible_host=192.0.2.31
 
 [all:vars]
 ansible_user=admin
-ansible_become=yes
+ansible_become=true
 ansible_become_method=sudo
 EOF
 
-read -r -d '' GV_ALL <<'EOF'
-# global lab-wide vars
+write_file "$ROOT/inventories/lab/group_vars/all.yml" <<'EOF'
+---
+# Lab-wide variables
 timezone: "UTC"
 packages_common:
   - curl
@@ -95,26 +126,32 @@ packages_common:
   - htop
 EOF
 
-read -r -d '' GV_DEBIAN <<'EOF'
+write_file "$ROOT/inventories/lab/group_vars/debian.yml" <<'EOF'
+---
 apt_update_cache_valid_time: 3600   # seconds
 security_autoupgrade: true
 EOF
 
-read -r -d '' GV_WEB <<'EOF'
+write_file "$ROOT/inventories/lab/group_vars/web.yml" <<'EOF'
+---
 packages_web:
   - nginx
   - unzip
 EOF
 
-read -r -d '' HV_VOIP_STAGING_01 <<'EOF'
+write_file "$ROOT/inventories/lab/host_vars/voip-staging-01.yml" <<'EOF'
+---
 notes: "first staging host, safe to test patches mid-day"
 EOF
 
-read -r -d '' ROLE_COMMON_DEFAULTS <<'EOF'
-common_motd: "Managed by Ansible — lab environment"
+# ---- Role: common -----------------------------------------------------------
+write_file "$ROOT/roles/common/defaults/main.yml" <<'EOF'
+---
+common_motd: "Managed by Ansible - lab environment"
 EOF
 
-read -r -d '' ROLE_COMMON_TASKS <<'EOF'
+write_file "$ROOT/roles/common/tasks/main.yml" <<'EOF'
+---
 - name: Ensure base packages are present
   ansible.builtin.package:
     name: "{{ packages_common | default([]) }}"
@@ -137,82 +174,95 @@ read -r -d '' ROLE_COMMON_TASKS <<'EOF'
   tags: [base]
 EOF
 
-read -r -d '' ROLE_COMMON_HANDLERS <<'EOF'
+write_file "$ROOT/roles/common/handlers/main.yml" <<'EOF'
+---
 # placeholder for future service restarts
+[]
 EOF
 
-read -r -d '' ROLE_SSH_DEFAULTS <<'EOF'
+# ---- Role: ssh_hardening ----------------------------------------------------
+write_file "$ROOT/roles/ssh_hardening/defaults/main.yml" <<'EOF'
+---
 sshd_port: 22
 permit_root_login: "no"
 password_authentication: "no"
 EOF
 
-read -r -d '' ROLE_SSH_TASKS <<'EOF'
-- name: Deploy hardened sshd_config
+write_file "$ROOT/roles/ssh_hardening/tasks/main.yml" <<'EOF'
+---
+- name: Deploy hardened sshd_config (validated before install)
   ansible.builtin.template:
     src: sshd_config.j2
     dest: /etc/ssh/sshd_config
     owner: root
     group: root
     mode: "0600"
-    backup: yes
+    backup: true
+    validate: /usr/sbin/sshd -t -f %s
   notify: Restart ssh
   tags: [ssh]
 EOF
 
-read -r -d '' ROLE_SSH_TEMPLATE <<'EOF'
-# Managed by Ansible
+write_file "$ROOT/roles/ssh_hardening/templates/sshd_config.j2" <<'EOF'
+# {{ ansible_managed }}
+Include /etc/ssh/sshd_config.d/*.conf
+
 Port {{ sshd_port }}
-Protocol 2
 PermitRootLogin {{ permit_root_login }}
 PasswordAuthentication {{ password_authentication }}
+PubkeyAuthentication yes
 KbdInteractiveAuthentication no
-ChallengeResponseAuthentication no
 UsePAM yes
 X11Forwarding no
 AllowAgentForwarding yes
 ClientAliveInterval 300
 ClientAliveCountMax 2
+AcceptEnv LANG LC_*
 Subsystem sftp /usr/lib/openssh/sftp-server
 EOF
 
-read -r -d '' ROLE_SSH_HANDLERS <<'EOF'
+write_file "$ROOT/roles/ssh_hardening/handlers/main.yml" <<'EOF'
+---
 - name: Restart ssh
   ansible.builtin.service:
     name: ssh
     state: restarted
 EOF
 
-read -r -d '' ROLE_APT_DEFAULTS <<'EOF'
+# ---- Role: apt_patching -----------------------------------------------------
+write_file "$ROOT/roles/apt_patching/defaults/main.yml" <<'EOF'
+---
 reboot_if_required: true
 EOF
 
-read -r -d '' ROLE_APT_TASKS <<'EOF'
+write_file "$ROOT/roles/apt_patching/tasks/main.yml" <<'EOF'
+---
 - name: Update apt cache
   ansible.builtin.apt:
-    update_cache: yes
+    update_cache: true
     cache_valid_time: "{{ apt_update_cache_valid_time | default(0) }}"
   tags: [patch]
 
-- name: Upgrade all packages (safe)
+- name: Upgrade all packages
   ansible.builtin.apt:
     upgrade: dist
-    autoremove: yes
+    autoremove: true
   tags: [patch]
 
-- name: Enable unattended-upgrades for security
+- name: Install unattended-upgrades for security updates
   ansible.builtin.apt:
     name: unattended-upgrades
     state: present
   when: security_autoupgrade | default(false)
   tags: [patch]
 
-- name: Apply security unattended config
+- name: Enable periodic unattended upgrades
   ansible.builtin.copy:
     dest: /etc/apt/apt.conf.d/20auto-upgrades
     content: |
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
   when: security_autoupgrade | default(false)
   tags: [patch]
 
@@ -220,7 +270,6 @@ read -r -d '' ROLE_APT_TASKS <<'EOF'
   ansible.builtin.stat:
     path: /var/run/reboot-required
   register: reboot_required
-  changed_when: false
   tags: [patch]
 
 - name: Reboot if required
@@ -231,47 +280,47 @@ read -r -d '' ROLE_APT_TASKS <<'EOF'
   tags: [patch]
 EOF
 
-read -r -d '' PLAY_BOOTSTRAP <<'EOF'
+# ---- Playbooks --------------------------------------------------------------
+write_file "$ROOT/playbooks/bootstrap_ssh.yml" <<'EOF'
 ---
+# First contact with fresh hosts. If they only allow password login, run:
+#   ansible-playbook playbooks/bootstrap_ssh.yml -k -K
 - name: Bootstrap SSH access and Python
   hosts: all
-  gather_facts: no
-  become: yes
+  gather_facts: false
+  become: true
   vars:
-    public_key_path: "~/.ssh/id_rsa.pub"
+    public_key_path: "~/.ssh/id_ed25519.pub"
   tasks:
-    - name: Ensure python exists (for raw mode only)
+    - name: Ensure python3 exists (raw works without Python on the target)
       ansible.builtin.raw: test -e /usr/bin/python3 || (apt-get update && apt-get install -y python3)
-      changed_when: false
+      register: py
+      changed_when: "'Setting up python3' in py.stdout"
 
-    - name: Read local public key
-      ansible.builtin.slurp:
-        src: "{{ public_key_path | expanduser }}"
-      register: pubkey_local
-
-    - name: Ensure admin user authorized_keys
-      ansible.builtin.authorized_key:
+    - name: Authorize the control node's public key
+      ansible.posix.authorized_key:
         user: "{{ ansible_user | default('admin') }}"
-        key: "{{ pubkey_local.content | b64decode }}"
+        key: "{{ lookup('ansible.builtin.file', public_key_path) }}"
+        state: present
 EOF
 
-read -r -d '' PLAY_SITE <<'EOF'
+write_file "$ROOT/playbooks/site.yml" <<'EOF'
 ---
 - name: Baseline all Debian hosts
   hosts: debian
-  become: yes
-  gather_facts: yes
+  become: true
+  gather_facts: true
   roles:
     - role: common
     - role: ssh_hardening
     - role: apt_patching
 EOF
 
-read -r -d '' PLAY_WEB <<'EOF'
+write_file "$ROOT/playbooks/web.yml" <<'EOF'
 ---
 - name: Build web nodes
   hosts: web
-  become: yes
+  become: true
   roles:
     - role: common
   tasks:
@@ -282,7 +331,8 @@ read -r -d '' PLAY_WEB <<'EOF'
       tags: [web]
 EOF
 
-read -r -d '' REQUIREMENTS_YML <<'EOF'
+# ---- Project files ----------------------------------------------------------
+write_file "$ROOT/requirements.yml" <<'EOF'
 ---
 collections:
   - name: community.general
@@ -290,11 +340,14 @@ collections:
 roles: []
 EOF
 
-# Makefile requires tabs; keep literal tabs below.
-read -r -d '' MAKEFILE_TXT <<'EOF'
-.PHONY: ping graph gather lint site web patch bootstrap
+# Makefile recipes must be indented with TABs (kept literal below).
+write_file "$ROOT/Makefile" <<'EOF'
+.PHONY: deps ping graph gather lint site web patch bootstrap check
 
-inventory?=inventories/lab/hosts.ini
+inventory ?= inventories/lab/hosts.ini
+
+deps:
+	ansible-galaxy collection install -r requirements.yml
 
 ping:
 	ansible all -m ping -i $(inventory)
@@ -306,7 +359,10 @@ gather:
 	ansible all -m setup -a 'filter=ansible_distribution*' -i $(inventory)
 
 lint:
-	ansible-lint -q || true
+	ansible-lint
+
+check:
+	ansible-playbook -i $(inventory) playbooks/site.yml --check --diff
 
 site:
 	ansible-playbook -i $(inventory) playbooks/site.yml
@@ -321,66 +377,34 @@ bootstrap:
 	ansible-playbook -i $(inventory) playbooks/bootstrap_ssh.yml
 EOF
 
-read -r -d '' README_MD <<'EOF'
+write_file "$ROOT/README.md" <<'EOF'
 # Ansible Lab
 
-Starter Ansible repo for Debian-friendly labs:
+Starter Ansible project for Debian-family labs:
+
 - Roles: `common`, `ssh_hardening`, `apt_patching`
 - Inventory: `inventories/lab`
-- Plays: `site.yml`, `web.yml`, `bootstrap_ssh.yml`
+- Playbooks: `site.yml`, `web.yml`, `bootstrap_ssh.yml`
 
 ## Quickstart
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install --upgrade pip ansible ansible-lint
-ansible-galaxy install -r requirements.yml
-make graph
+make deps        # install collections from requirements.yml
+make graph       # check the inventory
+make bootstrap   # push your SSH key (add -k -K via ansible-playbook if password auth is needed)
 make ping
+make check       # dry run with diffs
 make site
 ```
+
+`ssh_hardening` disables password and root SSH logins. Confirm key-based login works first.
 EOF
 
-# ---- Create tree ----
-ensure_dir "$ROOT"
-ensure_dir "$ROOT/inventories/lab/group_vars"
-ensure_dir "$ROOT/inventories/lab/host_vars"
-ensure_dir "$ROOT/roles/common/{defaults,tasks,handlers}"
-ensure_dir "$ROOT/roles/ssh_hardening/{defaults,tasks,templates,handlers}"
-ensure_dir "$ROOT/roles/apt_patching/{defaults,tasks,handlers}"
-ensure_dir "$ROOT/playbooks"
-
-# ---- Write files ----
-write_file "$ROOT/ansible.cfg" ANSIBLE_CFG
-write_file "$ROOT/inventories/lab/hosts.ini" HOSTS_INI
-write_file "$ROOT/inventories/lab/group_vars/all.yml" GV_ALL
-write_file "$ROOT/inventories/lab/group_vars/debian.yml" GV_DEBIAN
-write_file "$ROOT/inventories/lab/group_vars/web.yml" GV_WEB
-write_file "$ROOT/inventories/lab/host_vars/voip-staging-01.yml" HV_VOIP_STAGING_01
-
-write_file "$ROOT/roles/common/defaults/main.yml" ROLE_COMMON_DEFAULTS
-write_file "$ROOT/roles/common/tasks/main.yml" ROLE_COMMON_TASKS
-write_file "$ROOT/roles/common/handlers/main.yml" ROLE_COMMON_HANDLERS
-
-write_file "$ROOT/roles/ssh_hardening/defaults/main.yml" ROLE_SSH_DEFAULTS
-write_file "$ROOT/roles/ssh_hardening/tasks/main.yml" ROLE_SSH_TASKS
-write_file "$ROOT/roles/ssh_hardening/templates/sshd_config.j2" ROLE_SSH_TEMPLATE
-write_file "$ROOT/roles/ssh_hardening/handlers/main.yml" ROLE_SSH_HANDLERS
-
-write_file "$ROOT/roles/apt_patching/defaults/main.yml" ROLE_APT_DEFAULTS
-write_file "$ROOT/roles/apt_patching/tasks/main.yml" ROLE_APT_TASKS
-
-write_file "$ROOT/playbooks/bootstrap_ssh.yml" PLAY_BOOTSTRAP
-write_file "$ROOT/playbooks/site.yml" PLAY_SITE
-write_file "$ROOT/playbooks/web.yml" PLAY_WEB
-
-write_file "$ROOT/requirements.yml" REQUIREMENTS_YML
-write_file "$ROOT/Makefile" MAKEFILE_TXT
-write_file "$ROOT/README.md" README_MD
-
-echo "✅ Done. Project created at: $ROOT"
+echo
+echo "Done. Project created at: $ROOT"
 echo "Next:"
 echo "  cd \"$PROJECT_NAME\""
 echo "  python3 -m venv .venv && source .venv/bin/activate && pip install --upgrade pip ansible ansible-lint"
-echo "  ansible-galaxy install -r requirements.yml"
-echo "  make graph && make ping && make site"
+echo "  make deps && make graph && make ping"

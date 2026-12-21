@@ -1,5 +1,7 @@
 # NetOps Learning Path
 
+A topic map for network/systems operations: protocols, security, data transfer, messaging, databases, Linux tooling, containers, observability, and automation. Related RFCs: [netops_related_rfc_list.md](netops_related_rfc_list.md). TLS deep dive: [tls/tls_overview.md](tls/tls_overview.md).
+
 ## 1. **Networking Protocols and Technologies**
 
 - **TCP/IP Stack (Layers 1-4)**:
@@ -7,16 +9,18 @@
   - Tools for analysis: `tcpdump`, `Wireshark`, `ngrep`, `tshark`.
 - **IPv4 and IPv6**:
   - **IPv6 Transition Mechanisms**: Dual-stack, tunneling, NAT64.
-  - Tools: `ping6`, `traceroute6`, `ip -6`.
+  - Tools: `ping -6`, `traceroute -6` / `tracepath -6`, `ip -6`.
 - **DNS (Domain Name System)**:
   - DNSSEC (security extensions) and caching mechanisms.
-  - Troubleshooting with tools: `dig`, `nslookup`, `dnstracer`, `host`, `bind9`.
+  - Troubleshooting with tools: `dig` (`dig +trace`, `dig +dnssec`), `host`, `nslookup`, `delv`, `resolvectl`.
+  - Servers to lab with: `bind9`, `unbound`, `PowerDNS`.
 - **Routing Protocols**:
   - **Advanced BGP Concepts**: Route reflectors, communities, and path selection.
-    - **IS-IS Protocol** for service provider networks.
+  - **OSPF** and **IS-IS** link-state IGPs (IS-IS is common in service provider networks).
+  - Lab with `FRRouting`, `BIRD`, or `containerlab`.
 - **Multicast**:
   - Protocols like IGMP, PIM-SM, and PIM-DM.
-  - Tools: `smcroute`, `mrouted`.
+  - Tools: `smcroute`, `pimd`, FRRouting `pimd`, `iperf -u` / `mcjoin` for testing.
 - **RADIUS (Remote Authentication Dial-In User Service)**:
   - Authentication, Authorization, Accounting (AAA).
   - Tools: `freeradius`, `radtest`, and configuring clients on switches/routers.
@@ -42,10 +46,11 @@
   - Tools: `ssh-agent`, `ssh-keygen`, `ssh-copy-id`.
 - **TLS/SSL**:
   - Certificate management: Self-signed certificates, Certificate Authorities (CAs).
-  - **Tools**: `openssl`, `certbot`, `letsencrypt`.
+  - **Tools**: `openssl`, `certbot` (Let's Encrypt ACME client), `acme.sh`.
 - **VPNs**:
   - **IPsec**: IKEv1, IKEv2, ESP, AH.
-  - **SSL VPNs**: `OpenVPN`, `WireGuard`.
+  - **TLS-based VPNs**: `OpenVPN`.
+  - **WireGuard**: modern, kernel-level VPN using the Noise protocol framework (not TLS).
 - **Firewall Tools**:
   - `iptables`, `nftables`, `firewalld`, `pfSense`, `OPNsense`.
 - **IDS/IPS**:
@@ -110,7 +115,7 @@
 ## 6. **Linux and Unix System Tools**
 
 - **System Performance Monitoring**:
-  - `htop`, `atop`, `dstat`, `vmstat`, `iostat`, `glances`.
+  - `htop`, `atop`, `vmstat`, `iostat`, `sar` (sysstat), `glances`, `dool` (maintained `dstat` successor).
 - **Process Management**:
   - `ps`, `top`, `kill`, `nice`, `renice`.
 - **Disk Management**:
@@ -126,7 +131,7 @@
 
 - **Docker**:
   - Building, managing, and troubleshooting containers.
-  - Tools: `docker-compose`, `docker logs`, `docker stats`.
+  - Tools: `docker compose`, `docker logs`, `docker stats`. See [../devops/docker/](../devops/docker/).
 - **Kubernetes**:
   - Core concepts: Pods, Services, Deployments, ConfigMaps, Secrets.
   - Tools: `kubectl`, `k9s`, `helm`.
@@ -141,7 +146,8 @@
   - **Prometheus**: Metrics scraping and alerting.
   - **Grafana**: Visualization of metrics.
 - **Log Aggregation**:
-  - **ELK Stack**: Elasticsearch, Logstash, Kibana.
+  - **ELK / OpenSearch**: Elasticsearch or OpenSearch, Logstash, Kibana/Dashboards.
+  - **Loki** + Promtail/Alloy with Grafana.
   - **Graylog**.
 - **System and Network Monitoring**:
   - **Nagios**, **Zabbix**, **Netdata**.
@@ -151,13 +157,13 @@
 ## 9. **Automation and Scripting**
 
 - **Ansible**:
-  - Playbooks, roles, and inventory management.
+  - Playbooks, roles, and inventory management. See [../devops/ansible/](../devops/ansible/).
 - **Python Scripting**:
   - Libraries like `paramiko`, `netmiko`, and `fabric` for automation.
 - **Shell Scripting**:
   - Bash scripting for automation tasks.
 - **Infrastructure as Code (IaC)**:
-  - **Terraform**, **Puppet**, **Chef**.
+  - **Terraform**/**OpenTofu**, **Puppet**, **Chef**. See [../devops/terraform/](../devops/terraform/).
 
 ---
 
@@ -165,10 +171,10 @@
 
 - **Quality of Service (QoS)**:
   - Traffic shaping and priority queuing.
-  - Tools: `tc`, `wondershaper`.
+  - Tools: `tc` (qdiscs like `fq_codel`, `htb`, `netem` for simulating loss/latency), DSCP marking with `nftables`.
 - **SDN (Software-Defined Networking)**:
   - OpenFlow, **ONOS**, and **OpenDaylight**.
 - **MPLS (Multiprotocol Label Switching)**:
   - Label switching, LSPs, and VPNs.
 - **Overlay Networks**:
-  - VXLAN, NVGRE, and Geneve
+  - VXLAN (often with EVPN/BGP), NVGRE, and Geneve.

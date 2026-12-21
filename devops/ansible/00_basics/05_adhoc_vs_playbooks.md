@@ -1,5 +1,7 @@
 # Ad-Hoc Commands vs Playbooks
 
+When to reach for a one-liner and when to write it down. Full command lists: [06_adhoc_commands.md](06_adhoc_commands.md), [07_playbook_commands.md](07_playbook_commands.md).
+
 ## Ad-Hoc Commands
 
 - Quick one-liners for testing or small tasks.
@@ -24,7 +26,7 @@ ansible voip-staging-01 -m command -a "uptime"
 ## Playbooks
 
 - YAML files that define repeatable automation.
-- Syntax: ansible-playbook `<file>`.yml
+- Syntax: `ansible-playbook -i <inventory> <file>.yml`
 
 ### Example
 
@@ -39,3 +41,19 @@ ansible voip-staging-01 -m command -a "uptime"
         name: htop
         state: present
 ```
+
+Run it:
+
+```bash
+ansible-playbook -i hosts.ini base.yml --check --diff   # preview
+ansible-playbook -i hosts.ini base.yml                  # apply
+```
+
+## Rule of thumb
+
+| Use ad-hoc when... | Use a playbook when... |
+| --- | --- |
+| Checking something (uptime, disk, a fact) | You'll do it again |
+| Fixing one thing right now | It has more than one step |
+| Exploring a module's behavior | Others need to review or repeat it |
+| | It belongs in version control |

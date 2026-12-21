@@ -1,6 +1,8 @@
 # Module 2 Lab — Basic TLS Auth with OpenSSL `s_server` / `s_client` (Self‑Signed)
 
-Below is a complete hands-on lab (objectives, steps, expected outputs, and mini-challenges). I’ll keep it **OpenSSL‑CLI centric** and instrumented so you can *see* what TLS is doing.
+Hands-on lab for Module 2 of the [TLS/PKI curriculum](openssl_intro.md): objectives, steps, expected outputs, and mini-challenges. It stays **OpenSSL-CLI centric** and instrumented so you can *see* what TLS is doing.
+
+Tested with OpenSSL 3.x (`openssl version`).
 
 > Grounding: The commands and flags referenced below are based on OpenSSL’s official `s_server` and `s_client` documentation (options like `-accept`, `-cert`, `-key`, `-www`, `-msg`, `-state`, `-trace`, `-showcerts`, `-servername`, `-cipher`, `-ciphersuites`, etc.).
 > The self-signed certificate one-liner used here is also shown in a practical example using `openssl req -x509 -newkey rsa:2048 ... -nodes`. [\[docs.openssl.org\]](https://docs.openssl.org/master/man1/openssl-s_server/), [\[docs.openssl.org\]](https://docs.openssl.org/master/man1/openssl-s_client/) [\[serverfault.com\]](https://serverfault.com/questions/1158935/how-to-use-openssl-s-server)
@@ -43,18 +45,20 @@ mkdir -p ~/tls-lab/module2 && cd ~/tls-lab/module2
 
 ### Option A1 (fast one‑liner, good for this module)
 
-This creates a new RSA key and a self-signed cert (valid 365 days) without encrypting the private key:
+This creates a new RSA key and a self-signed cert (valid 365 days) without encrypting the private key
+(`-noenc`; older OpenSSL spells it `-nodes`). `-subj` and `-addext` skip the interactive prompts and add
+a **SAN**, which modern clients check instead of the CN:
 
 ```bash
-openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 365 -nodes
+openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 365 -noenc \
+  -subj "/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
 ```
 
-This exact pattern is used in a real-world `s_server` test setup example. [\[serverfault.com\]](https://serverfault.com/questions/1158935/how-to-use-openssl-s-server)
+**What to note:**
 
-**What to note while you type values:**
-
-- The cert will be **self-signed**, so clients won’t trust it by default (unless you explicitly trust it).
-- CN/SAN hostname validation isn’t the main focus in Module 2, but we’ll optionally explore it in challenges.
+- The cert is **self-signed**, so clients won't trust it by default (unless you explicitly trust it).
+- Hostname validation isn't the main focus in Module 2, but you'll enable it in Step D.
 
 ### Quick inspection (recommended)
 
@@ -90,7 +94,7 @@ You should see the server start listening and then log handshake activity when t
 
 ## 5) Step C — Connect with `openssl s_client` and inspect the handshake
 
-In a third terminal:
+In a second terminal (same directory):
 
 ```bash
 openssl s_client -connect localhost:4433 -showcerts -state -msg -servername localhost
@@ -104,7 +108,8 @@ openssl s_client -connect localhost:4433 -showcerts -state -msg -servername loca
 **Expected client-side highlights:**
 
 - You should see negotiated **Protocol** and **Cipher** values in the output.
-- You will likely see a **verification error** (because the cert is self-signed and not trusted by your system trust store). That’s normal for this module.
+- You will see a **verification error** such as `Verify return code: 18 (self-signed certificate)`. That's expected here: the cert isn't in your system trust store.
+- Note that the connection **continues anyway**. `s_client` reports verify errors but doesn't abort unless you add `-verify_return_error`.
 
 ---
 
@@ -120,8 +125,17 @@ openssl s_client -connect localhost:4433 -showcerts -servername localhost -CAfil
 
 OpenSSL `s_client` supports `-CAfile` for trusted cert input. [\[docs.openssl.org\]](https://docs.openssl.org/master/man1/openssl-s_client/)
 
-**Expected difference:**  
-You should see verification succeed (i.e., the chain builds to the trusted material you supplied).
+**Expected difference:**
+`Verify return code: 0 (ok)`: the chain builds to the trusted material you supplied.
+
+Make the client behave like a real one, so it **fails closed** on bad certs and checks the hostname:
+
+```bash
+openssl s_client -connect localhost:4433 -servername localhost -CAfile cert.pem \
+  -verify_return_error -verify_hostname localhost
+```
+
+Try `-verify_hostname example.com` to see a hostname-mismatch failure (`Verify return code: 62 (hostname mismatch)`).
 
 ---
 
@@ -193,11 +207,11 @@ This is useful if later you want to decrypt captures in a packet analyzer (not r
 
 ## 9) Checkpoints (how you know you succeeded)
 
-✅ **Checkpoint 1:** Server starts and listens on 4433 with your cert/key. (`s_server -accept … -cert … -key …`)
-✅ **Checkpoint 2:** Client connects and you see handshake output with `-state`/`-msg`.
-✅ **Checkpoint 3:** Client prints server certificate(s) with `-showcerts`.
-✅ **Checkpoint 4:** Verification succeeds when you add `-CAfile cert.pem`.
-✅ **Checkpoint 5:** You can force TLS 1.2 vs 1.3 and observe changes. [\[linux.die.net\]](https://linux.die.net/man/1/s_server), [\[docs.openssl.org\]](https://docs.openssl.org/master/man1/openssl-s_server/) [\[docs.openssl.org\]](https://docs.openssl.org/master/man1/openssl-s_client/), [\[docs.openssl.org\]](https://docs.openssl.org/master/man1/openssl-s_server/) [\[docs.openssl.org\]](https://docs.openssl.org/master/man1/openssl-s_client/)
+- ✅ **Checkpoint 1:** Server starts and listens on 4433 with your cert/key. (`s_server -accept … -cert … -key …`)
+- ✅ **Checkpoint 2:** Client connects and you see handshake output with `-state`/`-msg`.
+- ✅ **Checkpoint 3:** Client prints server certificate(s) with `-showcerts`.
+- ✅ **Checkpoint 4:** Verification succeeds when you add `-CAfile cert.pem`.
+- ✅ **Checkpoint 5:** You can force TLS 1.2 vs 1.3 and observe changes.
 
 ---
 
@@ -210,8 +224,20 @@ This is useful if later you want to decrypt captures in a packet analyzer (not r
 
 ---
 
-## One quick follow-up (so I tailor the next module perfectly)
+## 11) Expected output guide
 
-Are you running this on **Linux/macOS** or **Windows**? (It changes only a couple of small details like file paths and shell behavior — the OpenSSL flags stay the same.)
+What to look for in `s_client` output:
 
-When you reply, I can also add a tight “Expected Output Guide” (what exact lines to look for: protocol, cipher, verify return, certificate subject/issuer) based on your platform’s typical OpenSSL output.
+| Line | Meaning |
+| --- | --- |
+| `depth=0 CN = localhost` | The certificate chain as verified (depth 0 = leaf) |
+| `verify error:num=18:self-signed certificate` | Untrusted self-signed cert (fixed with `-CAfile`) |
+| `Certificate chain` / `s:` and `i:` lines | Subject and issuer of each presented cert (identical for self-signed) |
+| `New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384` | Negotiated protocol and cipher suite |
+| `Negotiated TLS1.3 group: X25519MLKEM768` (or `Server Temp Key: X25519`) | Key-exchange group. OpenSSL 3.5+ prefers the post-quantum hybrid X25519MLKEM768 |
+| `Verify return code: 0 (ok)` | Chain validated against your trust anchors |
+
+Exit an interactive `s_client` session with `Ctrl-C`, or send `Q` + Enter. For scripts, pipe input
+so it exits right away: `echo | openssl s_client -connect localhost:4433 -brief`.
+
+Next: [Module 3+ in the syllabus](openssl_intro.md), plus the full CA lab in [../../netops/tls/tls_overview.md](../../netops/tls/tls_overview.md).

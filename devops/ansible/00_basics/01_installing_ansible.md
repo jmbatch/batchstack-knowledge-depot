@@ -1,149 +1,106 @@
-# Debian (backport)
+# Installing Ansible
 
-## Update and install
+Install Ansible on the **control node** (the machine you run `ansible` from). Managed nodes need only
+SSH and Python 3, no Ansible install.
 
-Step 1: Update package list
+> **`ansible` vs `ansible-core`:** `ansible-core` is the engine plus `ansible.builtin` modules.
+> The `ansible` package is `ansible-core` **plus** a curated bundle of collections
+> (`community.general`, `community.docker`, `ansible.posix`, ...). Install `ansible` unless you
+> want to manage collections yourself with `ansible-galaxy`.
+
+Pick **one** method:
+
+| Method | Best for | Version freshness |
+| --- | --- | --- |
+| [pipx](#install-via-pipx-recommended-for-workstations) | Workstations | Latest |
+| [pip in a venv](#install-via-pip-in-a-virtualenv) | Per-project pinning | Latest / pinned |
+| [Debian backports](#debian-backports) | Debian servers, apt-managed | Newer than stable |
+| [Ubuntu PPA](#ubuntu-ppa) | Ubuntu | Latest |
+| [RHEL family](#rhel--rocky--alma) / [Fedora](#fedora) | RPM distros | Distro-dependent |
+
+## Install via pipx (recommended for workstations)
 
 ```bash
+sudo apt install -y pipx        # Debian 12+/Ubuntu 23.04+; avoids the "externally-managed-environment" pip error
+pipx ensurepath                 # then open a new shell
+
+pipx install --include-deps ansible
+pipx inject ansible ansible-lint   # optional: add tools into the same venv
+
+ansible --version
+```
+
+## Install via pip in a virtualenv
+
+```bash
+python3 -m venv ~/.venvs/ansible
+source ~/.venvs/ansible/bin/activate
+pip install --upgrade pip
+pip install ansible            # or pin: pip install 'ansible==11.*'
+ansible --version
+```
+
+> Don't run `pip install` against the system Python on Debian 12+/Ubuntu 23.04+. PEP 668 blocks it
+> (`error: externally-managed-environment`). Use a venv or pipx.
+
+## Debian (backports)
+
+Debian stable's `ansible` package is usually a few releases behind. Backports carry newer builds.
+Replace `bookworm` with your codename (`trixie` for Debian 13): `. /etc/os-release && echo $VERSION_CODENAME`.
+
+```bash
+CODENAME=$(. /etc/os-release && echo "$VERSION_CODENAME")
+echo "deb http://deb.debian.org/debian ${CODENAME}-backports main" \
+  | sudo tee /etc/apt/sources.list.d/backports.list
 sudo apt update
+sudo apt install -y -t "${CODENAME}-backports" ansible   # or ansible-core
 ```
 
-Step 2: Install prerequisites
+### Pin Ansible to backports
 
-```bash
-sudo apt install -y software-properties-common
-```
+Backports have priority **100** by default, so `apt upgrade` won't move you to newer backport
+versions unless you pin them. Create `/etc/apt/preferences.d/ansible-backports.pref`
+(this is an apt preferences file, not YAML):
 
-Step 3: Add backports (Debian 12 = bookworm)
-
-```bash
-echo 'deb http://deb.debian.org/debian bookworm-backports main' | sudo tee /etc/apt/sources.list.d/backports.list
-```
-
-Step 4: Update and install from backports
-
-```bash
-sudo apt update
-sudo apt -t bookworm-backports install ansible  # or ansible-core
-```
-
-## Pin Ansible to Backports
-
-Step 1: Create a pinning config file
-
-```bash
-sudo nano /etc/apt/preferences.d/ansible-backports.pref
-```
-
-Step 2: Add these lines in the file
-
-```yaml
+```text
 Package: ansible ansible-core
 Pin: release a=bookworm-backports
 Pin-Priority: 990
 ```
 
-Explanation:
+- `Package:` applies only to `ansible` and `ansible-core`
+- `Pin:` targets the backports archive (`a=` = archive/suite name)
+- `Pin-Priority: 990` beats the default 500 of the main archive, so apt prefers backports
 
-- `Package:` -> only applies to ansible and ansible-core
-- `Pin:` -> targets backport repo
-- `Pin-Priority:` -> higher than default (500) so apt prefers backports
-
-Step 3: Verify which version apt will pick
+Verify what apt will pick:
 
 ```bash
 apt policy ansible
 ```
 
----
+See also [99_references/upgrade_to_backport.md](../99_references/upgrade_to_backport.md).
 
-## Ubuntu
+## Ubuntu (PPA)
 
 ```bash
-# Update package list
 sudo apt update
-
-# Install prerequisites
 sudo apt install -y software-properties-common
-
-# Add Ansible PPA
 sudo add-apt-repository --yes --update ppa:ansible/ansible
-
-# Install Ansible
 sudo apt install -y ansible
-
-# Verify
 ansible --version
 ```
 
-## Sanity check after install
+## RHEL / Rocky / Alma
+
+On RHEL 8+/9+, `ansible-core` is in the **AppStream** repo. The full `ansible` bundle comes from EPEL.
 
 ```bash
-# Create a test inventory file
-echo "localhost ansible_connection=local" > hosts.ini
+# ansible-core only (no EPEL needed)
+sudo dnf install -y ansible-core
 
-# Ping localhost
-ansible -i hosts.ini all -m ping
-```
-
-## Common post install steps
-
-```bash
-# Check where Ansible is installed
-which ansible
-
-# Create global config if needed
-sudo mkdir -p /etc/ansible
-sudo tee /etc/ansible/ansible.cfg > /dev/null <<EOF
-[defaults]
-inventory = /etc/ansible/hosts
-host_key_checking = False
-retry_files_enabled = False
-EOF
-
-# Create default inventory
-echo "localhost ansible_connection=local" | sudo tee /etc/ansible/hosts
-```
-
-## Install via pip
-
-```bash
-# Make sure pip & venv are ready
-python3 -m pip install --upgrade pip setuptools wheel
-python3 -m venv ~/.ansible-venv
-source ~/.ansible-venv/bin/activate
-
-# Install Ansible
-pip install ansible
-
-# Verify
-ansible --version
-```
-
-## Install via pipx
-
-```bash
-# Install pipx
-python3 -m pip install --user pipx
-python3 -m pipx ensurepath
-
-# Install Ansible
-pipx install ansible
-
-# Verify
-ansible --version
-```
-
-## RHEL / CentOS / Rocker
-
-```bash
-# Enable EPEL repo
+# full bundle (Rocky/Alma: epel-release; RHEL: enable CodeReady Builder + install the EPEL rpm)
 sudo dnf install -y epel-release
-
-# Install Ansible
 sudo dnf install -y ansible
-
-# Verify
 ansible --version
 ```
 
@@ -153,3 +110,31 @@ ansible --version
 sudo dnf install -y ansible
 ansible --version
 ```
+
+## Sanity check after install
+
+```bash
+echo "localhost ansible_connection=local" > hosts.ini
+ansible -i hosts.ini all -m ping
+# localhost | SUCCESS => { "changed": false, "ping": "pong" }
+```
+
+## Common post-install steps
+
+Prefer a **per-project** `ansible.cfg` (in the directory you run Ansible from) over editing
+`/etc/ansible/ansible.cfg`. Ansible uses the first config it finds in this order:
+`$ANSIBLE_CONFIG` → `./ansible.cfg` → `~/.ansible.cfg` → `/etc/ansible/ansible.cfg`.
+
+```bash
+cat > ansible.cfg <<'EOF'
+[defaults]
+inventory = ./hosts.ini
+retry_files_enabled = False
+# host_key_checking = False   # lab only: disables SSH host key verification (MITM risk)
+EOF
+
+ansible-config dump --only-changed   # show settings that differ from defaults
+```
+
+Generate a fully commented sample config: `ansible-config init --disabled > ansible.cfg.sample`.
+See [99_references/ansible_cfg_cheatsheets.md](../99_references/ansible_cfg_cheatsheets.md).

@@ -1,4 +1,6 @@
-# NetOps Related RFCs
+# NetOps-Related RFCs
+
+Core Internet protocol RFCs grouped by area. Entries marked *obsoleted* point to the current replacement. Read any RFC at `https://www.rfc-editor.org/rfc/rfcNNNN`.
 
 ## **1. Core Internet Protocols**
 
@@ -37,14 +39,14 @@ DHCP for IPv6 networks.
 
 ### **TCP (Transmission Control Protocol)**
 
-- **RFC 793**: _Transmission Control Protocol (TCP)_  
-Reliable, connection-oriented transport protocol.
+- **RFC 793**: _Transmission Control Protocol (TCP)_ (*obsoleted by RFC 9293*)  
+The original 1981 TCP specification.
 
 - **RFC 5681**: _TCP Congestion Control_  
 Defines standard congestion control mechanisms.
 
-- **RFC 9293**: _Transmission Control Protocol Specification_  
-The most recent update to the core TCP specification.
+- **RFC 9293**: _Transmission Control Protocol (TCP)_  
+The current consolidated TCP specification (2022).
 
 ### **UDP (User Datagram Protocol)**
 
@@ -137,7 +139,7 @@ Enhancements for securing FTP.
 
 ### **rsync Protocol**
 
-- **RFC 5781**: _The rsync Algorithm_  
+- **RFC 5781**: _The rsync URI Scheme_ (the rsync algorithm itself is not an RFC; see Tridgell & Mackerras' technical report)  
 Describes the algorithm used in the `rsync` tool for efficient file synchronization.
 
 ---
@@ -152,13 +154,13 @@ The protocol for sending email.
 - **RFC 5322**: _Internet Message Format_  
 Standard format for email messages.
 
-- **RFC 3501**: _Internet Message Access Protocol (IMAP)_  
+- **RFC 9051**: _Internet Message Access Protocol (IMAP) Version 4rev2_ (obsoletes RFC 3501)  
 Protocol for accessing email stored on a server.
 
 - **RFC 1939**: _Post Office Protocol - Version 3 (POP3)_  
 Protocol for retrieving email from a server.
 
-### **Message Queues and Streams**
+### **Real-Time Messaging**
 
 - **RFC 6455**: _The WebSocket Protocol_  
 Real-time, full-duplex communication over HTTP.
@@ -192,7 +194,7 @@ RESTful interface for NETCONF.
 - **RFC 5905**: _Network Time Protocol Version 4 (NTPv4)_  
 Protocol for synchronizing clocks over a network.
 
-- **RFC 4330**: _Simple Network Time Protocol (SNTP)_  
+- **RFC 4330**: _Simple Network Time Protocol (SNTP)_ (*obsoleted by RFC 5905*, which now covers SNTP too)  
 Simplified version of NTP.
 
 ---
@@ -212,7 +214,7 @@ Security extensions to DNS.
 
 ### **HTTP (HyperText Transfer Protocol)**
 
-- **RFC 9110**: _HTTP/1.1_  
+- **RFC 9110**: _HTTP Semantics_ (common to HTTP/1.1, /2, and /3)  
 Defines HTTP/1.1 for web communications.
 
 - **RFC 9111**: _HTTP Caching_  
@@ -221,10 +223,12 @@ Details caching mechanisms in HTTP.
 - **RFC 9112**: _HTTP/1.1 Message Syntax and Routing_  
 Specifics on message format and routing in HTTP.
 
-- **RFC 7540**: _HTTP/2_  
+- **RFC 7540**: _HTTP/2_ (*obsoleted by RFC 9113*)  
 Improved version of HTTP for better performance.
 
-- **RFC 9113**: _HTTP/3_  
+- **RFC 9113**: _HTTP/2_ (current)
+
+- **RFC 9114**: _HTTP/3_  
 HTTP over QUIC for enhanced performance and reliability.
 
 ---
