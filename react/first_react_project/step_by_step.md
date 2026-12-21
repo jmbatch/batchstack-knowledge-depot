@@ -1,81 +1,66 @@
-# my first react project (next.js) — step-by-step
+# My First React Project (Next.js): Step by Step
 
-Prereqs:
+Scaffold a Next.js app with Tailwind CSS and shadcn/ui, then render the example
+[AnsibleToolMap.jsx](AnsibleToolMap.jsx) component on the home page.
 
-- install Node.js LTS (18+).
-- in a terminal, pick/create a folder you don’t mind using.
+## Prerequisites
 
-Step 1: scaffold the app
+- Node.js **LTS (20 or newer)**: `node -v`. On Linux/WSL, [nvm](https://github.com/nvm-sh/nvm) makes this easy: `nvm install --lts`.
+- A terminal in a folder you don't mind using.
+
+## Step 1: Scaffold the app (Tailwind included)
 
 ```bash
 npx create-next-app@latest ansible-map
-# when prompted:
-# ✔ TypeScript? → No
-# ✔ ESLint? → Yes
-# ✔ Tailwind? → No (we'll add it ourselves in a sec)
-# ✔ src/ directory? → Yes (optional but tidy)
-# ✔ App Router? → Yes
-# ✔ import alias? → @/*
+```
+
+Answer the prompts (wording varies slightly between versions):
+
+```text
+✔ TypeScript?              → No
+✔ ESLint?                  → Yes
+✔ Tailwind CSS?            → Yes   (sets up Tailwind v4 for you)
+✔ src/ directory?          → Yes
+✔ App Router?              → Yes
+✔ Customize import alias?  → No    (keeps the default @/*)
+```
+
+```bash
 cd ansible-map
 ```
 
-Step 2: add tailwind css
+> Older guides run `npx tailwindcss init -p` and add `@tailwind base;` lines. That's Tailwind **v3**.
+> Tailwind v4 (what create-next-app installs now) has no `init` command and no `tailwind.config.js`
+> by default; `src/app/globals.css` simply contains `@import "tailwindcss";`.
 
-```bash
-npm install -D tailwindcss postcss autoprefixer
-npx tailwindcss init -p
-```
-
-Edit tailwind.config.js content to include all app files:
-
-```js
-/** @type {import('tailwindcss').Config} */
-module.exports = {
-  content: [
-    "./src/pages/**/*.{js,jsx}",
-    "./src/components/**/*.{js,jsx}",
-    "./src/app/**/*.{js,jsx}"
-  ],
-  theme: { extend: {} },
-  plugins: [],
-}
-```
-
-Open ./src/app/globals.css and make sure it has:
-
-```css
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-```
-
-Step 3: install UI deps
+## Step 2: Install UI dependencies
 
 ```bash
 npm install lucide-react
-npx shadcn@latest init -d
-# add the components we use:
-npx shadcn@latest add card badge
+npx shadcn@latest init            # accept the defaults
+npx shadcn@latest add card badge  # the components AnsibleToolMap uses
 ```
 
-This creates /src/components/ui/ with card and badge.
-if the alias @/* didn’t get created, add jsconfig.json at project root:
+This creates `src/components/ui/card.jsx` and `badge.jsx`.
+
+If the `@/*` alias doesn't resolve, check `jsconfig.json` at the project root:
 
 ```json
 {
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": { "@/*": ["./src/*"] }
   }
 }
 ```
 
-Step 4: add your component
-Create src/components/AnsibleToolMap.jsx and paste the code from the canvas (it already imports from @/components/ui/... and lucide-react).
+## Step 3: Add the component
 
-Step 5: render it on the homepage
+Copy [AnsibleToolMap.jsx](AnsibleToolMap.jsx) from this repo to `src/components/AnsibleToolMap.jsx`.
+It imports from `@/components/ui/...` and `lucide-react`, both installed above.
 
-Edit src/app/page.js:
+## Step 4: Render it on the home page
+
+Replace `src/app/page.js` with:
 
 ```jsx
 import AnsibleToolMap from "@/components/AnsibleToolMap";
@@ -89,10 +74,18 @@ export default function Page() {
 }
 ```
 
-Step 6: run it
+> `AnsibleToolMap.jsx` starts with `"use client";` because it uses a React hook (`useMemo`).
+> In the App Router, components are Server Components unless marked that way.
+
+## Step 5: Run it
 
 ```bash
 npm run dev
 ```
 
-Open `http://localhost:3000`
+Open <http://localhost:3000>.
+
+## Next steps
+
+- `npm run build && npm start` to try a production build.
+- `npm run lint` to check the code.

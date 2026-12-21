@@ -1,0 +1,7 @@
+# markdownlint config (VS Code "markdownlint" extension / markdownlint-cli2)
+default: true
+MD013: false        # line length: prose and tables run long
+MD033: false        # inline HTML allowed
+MD024:
+  siblings_only: true   # repeated headings OK under different parents
+MD029: false        # ordered list numbering style

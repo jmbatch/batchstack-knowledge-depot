@@ -1,60 +1,101 @@
-# Overview of Sockets
+# Overview of Sockets and TCP States
 
-A socket is a software endpoint used to send and receive data over a network. Sockets enable communication between two machines over protocols like TCP (Transmission Control Protocol) or UDP (User Datagram Protocol). They are essential for network programming, allowing processes to connect, send data, and receive data, typically using a combination of an IP address and a port number.
+What sockets are, the TCP state machine, and how to inspect sockets on Linux with `ss`.
 
-There are two main types of sockets:
+## What is a socket?
 
-TCP Sockets (Stream Sockets) - These provide reliable, connection-oriented communication. They ensure that data is received in the correct order without loss.
-UDP Sockets (Datagram Sockets) - These provide a connectionless communication model with no guarantees of delivery, making them faster but less reliable.
-Common Socket States (TCP)
-When using TCP, a socket goes through several states as it establishes, maintains, and terminates a connection. Understanding these states can help diagnose network issues and optimize performance. Here are some of the most common TCP socket states:
+A socket is a software endpoint for sending and receiving data. A network socket is identified by
+an **IP address + port + protocol**, and a TCP connection by the 4-tuple
+*(local IP, local port, remote IP, remote port)*.
 
-1. LISTEN
-The socket is waiting for incoming connection requests. This is typically seen on the server side, where it is passively listening for client connections.
+Two main types:
 
-2. SYN-SENT
-The socket is actively trying to establish a connection. This state occurs when a client sends a SYN (synchronize) packet to initiate a connection.
+| Type | Protocol | Properties |
+| --- | --- | --- |
+| **Stream** (`SOCK_STREAM`) | TCP | Reliable, ordered, connection-oriented; retransmits lost data |
+| **Datagram** (`SOCK_DGRAM`) | UDP | Connectionless, no delivery or ordering guarantees; lower overhead (used by SIP/RTP, DNS, VoIP media) |
 
-3. SYN-RECEIVED
-The socket is waiting for the client's acknowledgment after sending its own SYN-ACK packet. This state usually appears on the server side during the TCP three-way handshake.
+There are also **Unix domain sockets** (local IPC via a file path, e.g. `/var/run/docker.sock`).
 
-4. ESTABLISHED
-The connection is fully established, and both sides can send and receive data. This is the normal state for an open connection where communication is taking place.
+## TCP socket states
 
-5. FIN-WAIT-1
-The socket is closing its side of the connection and has sent a FIN (finish) packet. It is waiting for an acknowledgment from the other side.
+| State | Meaning |
+| --- | --- |
+| **LISTEN** | Server socket waiting for incoming connection requests |
+| **SYN-SENT** | Client sent a SYN and is waiting for SYN-ACK |
+| **SYN-RECEIVED** | Server received a SYN, sent SYN-ACK, waiting for the final ACK |
+| **ESTABLISHED** | Connection open; data flows both ways |
+| **FIN-WAIT-1** | This side called close() and sent FIN; waiting for its ACK |
+| **FIN-WAIT-2** | Our FIN was ACKed; waiting for the peer's FIN |
+| **CLOSE-WAIT** | Peer sent FIN; **our application** hasn't called close() yet |
+| **CLOSING** | Both sides sent FIN simultaneously; waiting for ACK (rare) |
+| **LAST-ACK** | We received the peer's FIN, then sent our own FIN; waiting for the final ACK |
+| **TIME-WAIT** | Active closer waits 2×MSL (60 s on Linux) so stray segments from the old connection die out |
+| **CLOSED** | No connection |
 
-6. FIN-WAIT-2
-The socket has sent its FIN packet and received an acknowledgment. Now it is waiting for the other side to close the connection.
+## Three-way handshake
 
-7. CLOSE-WAIT
-The socket has received a FIN packet from the other side, indicating that the other side wants to close the connection. It is waiting for the application to acknowledge this and close the socket.
+```text
+Client                                  Server (LISTEN)
+  | ---- SYN ------------------------->  |
+SYN-SENT                                 |
+  | <--- SYN-ACK ----------------------  |
+  |                                  SYN-RECEIVED
+  | ---- ACK ------------------------->  |
+ESTABLISHED                          ESTABLISHED
+```
 
-8. CLOSING
-Both sides have sent FIN packets, but not all have been acknowledged yet. This state is rare and usually happens when both sides close simultaneously.
+Both sides synchronize initial sequence numbers and agree the connection is open.
 
-9. LAST-ACK
-The socket is in the process of closing after sending its FIN packet and is waiting for the final acknowledgment from the other side.
+## Connection teardown (four-way)
 
-10. TIME-WAIT
-The socket is waiting for a period of time (usually twice the maximum segment lifetime, or 2 * MSL) to ensure that any delayed packets have been properly handled before closing completely. This is a safety measure to prevent conflicts with future connections.
+Either side can close first. Here the client is the **active closer**:
 
-11. CLOSED
-The socket is not being used. This is the state when a socket is initially created or after it has been closed and is no longer in use.
+```text
+Client (active close)                   Server (passive close)
+ESTABLISHED                             ESTABLISHED
+  | ---- FIN ------------------------->  |
+FIN-WAIT-1                           CLOSE-WAIT   (app must now call close())
+  | <--- ACK --------------------------  |
+FIN-WAIT-2                               |
+  | <--- FIN --------------------------  |
+  |                                   LAST-ACK
+  | ---- ACK ------------------------->  |
+TIME-WAIT (2×MSL)                     CLOSED
+  |
+CLOSED
+```
 
-TCP Three-Way Handshake Overview
-Client sends SYN (SYN-SENT state)
-Server responds with SYN-ACK (SYN-RECEIVED state)
-Client sends ACK (ESTABLISHED state)
-This handshake ensures that both the client and server are ready to communicate and have synchronized sequence numbers.
+## Inspecting sockets with `ss`
 
-Closing a TCP Connection (Four-Way Teardown)
-Client sends FIN (FIN-WAIT-1 state)
-Server responds with ACK (FIN-WAIT-2 state on client side)
-Server sends FIN (CLOSE-WAIT state on client side)
-Client responds with ACK (TIME-WAIT state before fully closing)
-Practical Use
-Understanding these states is crucial for network troubleshooting, optimizing server performance, and improving security. For example:
+`ss` replaces the older `netstat`.
 
-CLOSE-WAIT can indicate that the server application is not properly closing connections.
-A high number of TIME-WAIT sockets may suggest excessive connection churn, which can be optimized by reusing existing connections.
+```bash
+ss -tln                     # TCP listening sockets, numeric
+ss -uln                     # UDP listening sockets
+ss -tlnp                    # ...with owning process (needs sudo for other users' processes)
+ss -tan                     # all TCP sockets with state
+ss -s                       # summary counts per state
+ss -tan state time-wait | wc -l          # count TIME-WAIT sockets
+ss -tan state close-wait                 # look for CLOSE-WAIT buildup
+ss -tnp '( dport = :5061 or sport = :5061 )'   # filter by port (e.g. SIP-TLS)
+ss -x                       # Unix domain sockets
+ss -ti                      # TCP internals: RTT, cwnd, retransmits
+```
+
+Find what's holding a port:
+
+```bash
+sudo ss -tulpn | grep :8080
+sudo lsof -i :8080
+```
+
+## Practical interpretation
+
+| Symptom | Likely meaning |
+| --- | --- |
+| Many **CLOSE-WAIT** | The local application isn't closing sockets after the peer hangs up (a bug/leak in **this** host's app) |
+| Many **TIME-WAIT** | High connection churn on the side that closes first; usually harmless. Reduce with keep-alive/connection pooling |
+| Many **SYN-RECEIVED** | Clients not completing handshakes: SYN flood, or return traffic blocked/asymmetric routing |
+| Stuck in **SYN-SENT** | Remote unreachable or SYNs dropped by a firewall (no RST coming back) |
+| Connection refused | Nothing in LISTEN on that port (the remote sent RST) |

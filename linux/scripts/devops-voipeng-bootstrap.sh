@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# mega-bootstrap.sh
+# devops-voipeng-bootstrap.sh: install the DevOps and/or VoIP/NetEng toolboxes (Debian/Ubuntu).
 set -euo pipefail
 
 # -------- Helpers --------
@@ -89,7 +89,7 @@ EOF
 
 usage() {
   cat <<'EOF'
-Usage: ./mega-bootstrap.sh [--devops] [--voip] [--both] [--noninteractive]
+Usage: ./devops-voipeng-bootstrap.sh [--devops] [--voip] [--both] [--noninteractive]
 
   --devops         Install DevOps toolbox only
   --voip           Install VoIP/NetEng toolbox only

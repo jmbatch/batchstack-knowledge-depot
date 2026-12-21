@@ -26,9 +26,9 @@ sudo apt install -y \
 
 echo ">>> Installing Rust-based extras via cargo (if available)..."
 if command -v cargo >/dev/null 2>&1; then
-    cargo install sd broot exa procs gping du-dust navi
+    cargo install sd broot eza procs gping du-dust navi
 else
-    echo "Rust (cargo) not found. Install Rust with: curl https://sh.rustup.rs -sSf | sh"
+    echo "Rust (cargo) not found. Install Rust with: curl --proto =https --tlsv1.2 -sSf https://sh.rustup.rs | sh"
 fi
 
 echo ">>> Adding quality-of-life aliases..."

@@ -1,11 +1,40 @@
-# Docker Images Examples
+# Docker Image Examples
 
-| Image (example tag)              | Base OS / Variants                         | Purpose / When to use                                                 | Notable tools / packages out-of-the-box                                   | Notes |
-|----------------------------------|--------------------------------------------|------------------------------------------------------------------------|----------------------------------------------------------------------------|-------|
-| python:3.12-slim                 | Debian (bookworm) slim; also full Debian & Alpine variants (e.g., `*-alpine`) | Run/build Python apps with a consistent runtime                        | CPython + stdlib + pip; sane ENV defaults; `CMD ["python3"]`              | Official images built from docker-library/python repo. |
-| nicolaka/netshoot:latest         | Alpine                                     | Deep network troubleshooting (Docker/K8s)                              | tcpdump, tshark/termshark, iperf/iperf3, mtr, iproute2, nftables/iptables, curl, httpie, socat, nmap, drill, jq, scapy, ctop, grpcurl, fortio | The README lists the full package set & sample use-cases. |
-| wbitt/network-multitool:latest   | Alpine (minimal/extra), Fedora, OpenShift variants | General “kitchen-sink” net toolbox with HTTP(S) endpoints              | Minimal: ping, arping, dig/nslookup, ip/ifconfig/route, traceroute/mtr, tcpdump, curl/wget, jq, bash, nginx; Extra: adds iperf3, tshark, nmap, ssh/rsync/scp, netcat/socat, DB clients, ab, git | Ships a small nginx so the container stays “UP”; ports configurable. |
-| curlimages/curl:latest           | Alpine (see tags)                          | Scriptable HTTP(S)/FTP/etc. requests in CI and debug                   | `curl` built from upstream with features per tag                           | Official curl image; check tag pages for build args/details. |
-| networkstatic/iperf3:latest      | Commonly Alpine-based builds               | Point-to-point bandwidth testing                                       | `iperf3` (server/client); minimal shell                                   | Several community builds exist; “networkstatic/iperf3” is widely used. |
-| debian:stable-slim               | Debian slim                                | Minimal, reproducible Linux base for apt-driven labs or apps           | `apt`, coreutils, libc, bash (minimal set)                                 | Good baseline for custom images. |
-| alpine:latest                    | Alpine Linux (musl)                        | Ultra-minimal base; tiny attack surface; fast pulls                    | `apk`, busybox                         | Beware musl vs glibc differences when porting apps. |
+Useful public images for labs and troubleshooting, and when to reach for each.
+Pin a specific tag (or digest) for anything you depend on, because `latest` moves.
+
+| Image (example tag) | Base | Purpose / when to use | Notable tools | Notes |
+| --- | --- | --- | --- | --- |
+| `python:3.13-slim` | Debian slim (also full Debian and `-alpine` variants) | Run/build Python apps with a consistent runtime | CPython, stdlib, pip | Official image (docker-library/python) |
+| `nicolaka/netshoot` | Alpine | Deep network troubleshooting (Docker/K8s) | tcpdump, tshark/termshark, iperf3, mtr, iproute2, nftables/iptables, curl, httpie, socat, nmap, drill, jq, scapy, grpcurl | README lists the full package set and use cases |
+| `wbitt/network-multitool` | Alpine (minimal/extra), Fedora variants | General "kitchen-sink" net toolbox with HTTP(S) endpoints | ping, dig, ip, traceroute/mtr, tcpdump, curl/wget, jq, nginx (extra tag adds iperf3, tshark, nmap, ssh, DB clients) | Ships a small nginx so the container stays up |
+| `curlimages/curl` | Alpine | Scriptable HTTP(S) requests in CI and debugging | curl | Official curl image |
+| `networkstatic/iperf3` | Ubuntu | Point-to-point bandwidth testing | iperf3 | Community image; netshoot also has iperf3 |
+| `debian:stable-slim` | Debian slim | Minimal, reproducible base for apt-driven labs or apps | apt, coreutils, bash | Good baseline for custom images |
+| `alpine` | Alpine (musl) | Ultra-minimal base; fast pulls | apk, busybox | musl vs glibc differences can bite when porting apps |
+
+## Quick usage
+
+```bash
+# Troubleshoot from inside another container's network namespace
+docker run --rm -it --network container:<target> nicolaka/netshoot
+
+# ...or on the host network
+docker run --rm -it --network host nicolaka/netshoot
+
+# One-off HTTP request
+docker run --rm curlimages/curl -sI https://example.com
+
+# iperf3 server on the host network (run the client elsewhere with -c <host>)
+docker run --rm -it --network host networkstatic/iperf3 -s
+```
+
+## Picking a base image
+
+| Base | Approx size | libc | Pick it when |
+| --- | --- | --- | --- |
+| `debian:stable-slim` | ~30 MB | glibc | Default choice; broad compatibility |
+| `ubuntu:24.04` | ~30 MB | glibc | You need Ubuntu packages/PPAs |
+| `alpine` | ~4 MB | musl | Tiny images; static binaries; watch for musl quirks (DNS, Python wheels) |
+| `gcr.io/distroless/*` | very small | glibc | Production runtime images with no shell or package manager |
+| `scratch` | 0 | none | Fully static binaries (Go, Rust) |

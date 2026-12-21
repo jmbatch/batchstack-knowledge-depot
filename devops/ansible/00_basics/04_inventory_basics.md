@@ -1,5 +1,7 @@
 # Inventory Basics
 
+Define which hosts Ansible manages, how to reach them, and how they're grouped.
+
 ## What is an Inventory?
 
 - Tells Ansible **which hosts** to manage.
@@ -39,7 +41,7 @@ all:
           ansible_host: 192.0.2.31
   vars:
     ansible_user: admin
-    ansible_become: yes
+    ansible_become: true
 ```
 
 ## Inventory Commands
@@ -54,8 +56,42 @@ ansible-inventory -i inventories/lab/hosts.ini --list
 
 ## Special vars
 
-`ansible_host` → IP or DNS
-`ansible_user` → SSH user
-`ansible_port` → SSH port
-`ansible_become` → use sudo
-`ansible_ssh_private_key_file` → path to key
+| Variable | Meaning |
+| --- | --- |
+| `ansible_host` | IP or DNS name to connect to (when the inventory name is just an alias) |
+| `ansible_user` | SSH user |
+| `ansible_port` | SSH port (default 22) |
+| `ansible_become` | Escalate privileges (sudo) for every task |
+| `ansible_ssh_private_key_file` | Path to the private key |
+| `ansible_python_interpreter` | Python path on the managed node (rarely needed with modern Ansible) |
+| `ansible_connection` | `ssh` (default), `local`, `docker`, `winrm`, ... |
+
+Full list: [../99_references/inventory_parameters.md](../99_references/inventory_parameters.md)
+
+## Host ranges and nested groups
+
+```ini
+[web]
+web-[01:05].example.com        # web-01 ... web-05
+
+[db]
+db-[a:c].example.com           # db-a, db-b, db-c
+
+[prod:children]                # a group of groups
+web
+db
+```
+
+## Where variables go
+
+Instead of piling vars into the inventory file, put them next to it. Ansible loads these automatically:
+
+```text
+inventories/lab/
+├── hosts.ini
+├── group_vars/
+│   ├── all.yml          # every host
+│   └── web.yml          # hosts in [web]
+└── host_vars/
+    └── web-01.yml       # just web-01
+```

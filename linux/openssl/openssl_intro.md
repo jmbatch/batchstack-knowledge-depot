@@ -1,4 +1,10 @@
-# SSL/TLS + X.509/PKI & OpenSSL features
+# SSL/TLS + X.509/PKI & OpenSSL: Labs-First Curriculum
+
+An 11-module syllabus for learning TLS and PKI by doing. Labs written so far:
+
+- Module 2: [openssl_module_2.md](openssl_module_2.md) (s_server/s_client with a self-signed cert)
+- Root + intermediate + leaf chain walkthrough: [../../netops/tls/tls_overview.md](../../netops/tls/tls_overview.md)
+- SIP/VoIP-specific TLS: [../../voip/tls_in_voip.md](../../voip/tls_in_voip.md)
 
 ## Hands-On Curriculum Syllabus: “TLS/SSL & PKI with OpenSSL (Labs-First)”
 
@@ -21,21 +27,21 @@ You will be able to:
 
 ## Module 0 — Lab & Tooling Setup (Foundation)
 
-Goal
+### Goal
 
 Establish a repeatable lab environment and baseline observability.
 
-Key concepts
+### Key concepts
 
 - PEM vs DER vs PKCS#12, trust stores, “leaf vs chain vs root”
 - What OpenSSL can show you during connection setup (state machine, messages, extensions)
 
-## Primary OpenSSL features
+### Primary OpenSSL features
 
 - `openssl version`, `openssl help`, config awareness
 - `openssl s_client` diagnostic capabilities (e.g., `-trace`, `-msg`, `-state`, `-showcerts`, `-keylogfile`) [\[docs.openssl.org\]](https://docs.openssl.org/master/man1/openssl-s_client/)
 
-Artifacts
+### Artifacts
 
 - A working lab directory layout
 - A “connection capture” workflow plan (console logs + optional packet capture + key logging)
@@ -85,7 +91,7 @@ Artifacts
 
 ## Module 3 — Cipher Suites, Groups, and TLS 1.2 vs 1.3 Negotiation
 
-### Goal:  Understand “cipher suite” selection and what changes in TLS 1.3
+### Goal: Understand “cipher suite” selection and what changes in TLS 1.3
 
 ### Key concepts
 
@@ -106,7 +112,7 @@ Artifacts
 
 ## Module 4 — Scenario 2: Your Own Root CA (Single-Tier) + Server Authentication
 
-### Goal:  Replace self-signed leaf certs with a CA-issued cert chain and validate it
+### Goal: Replace self-signed leaf certs with a CA-issued cert chain and validate it
 
 ### Key concepts (Module 4)
 
@@ -128,7 +134,7 @@ Artifacts
 
 ## Module 5 — Scenario 2b: Mutual TLS (mTLS) with Client Certificates
 
-### Goal:  Add client authentication and understand identity on both sides
+### Goal: Add client authentication and understand identity on both sides
 
 ### Key concepts (Module 5)
 
@@ -149,7 +155,7 @@ Artifacts
 
 ## Module 6 — Scenario 3: Build a Real Lab CA (Root + Intermediate + Profiles)
 
-### Goal:  Create a more realistic CA hierarchy and policy controls
+### Goal: Create a more realistic CA hierarchy and policy controls
 
 ### Key concepts (Module 6)
 
@@ -170,7 +176,7 @@ Artifacts
 
 ## Module 7 — Revocation in Practice (CRLs; optional OCSP)
 
-## Goal:  Issue, revoke, and enforce revocation checking in verification and clients
+### Goal: Issue, revoke, and enforce revocation checking in verification and clients
 
 ### Key concepts (Module 7)
 
@@ -191,7 +197,7 @@ Artifacts
 
 ## Module 8 — Chain Building & Debugging Mastery (Verification Deep Dive)
 
-### Goal:  Become dangerous (in a good way) at diagnosing chain/trust issues
+### Goal: Become dangerous (in a good way) at diagnosing chain/trust issues
 
 ### Key concepts (Module 8)
 
@@ -212,7 +218,7 @@ Artifacts
 
 ## Module 9 — Scenario 4: Cross-Signed Intermediates & Alternate Trust Roots
 
-## Goal:  Reproduce the “server and client trust different roots” reality (cross-signing)
+### Goal: Reproduce the “server and client trust different roots” reality (cross-signing)
 
 ### Key concepts (Module 9)
 
@@ -233,7 +239,7 @@ Artifacts
 
 ## Module 10 — TLS Observability: Messages, Sessions, and Decryption Workflows
 
-### Goal:  See TLS as a system: handshake messages, resumption, and practical debugging
+### Goal: See TLS as a system: handshake messages, resumption, and practical debugging
 
 ### Key concepts (Module 10)
 
@@ -254,7 +260,7 @@ Artifacts
 
 ## Module 11 — Capstone: Build a Mini-PKI + Secure Service Lifecycle
 
-### Goal:  Combine everything into a realistic workflow
+### Goal: Combine everything into a realistic workflow
 
 ### Capstone deliverables
 

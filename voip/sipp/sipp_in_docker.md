@@ -1,108 +1,116 @@
-# Setting up SIPp Docker Containers
+# Running SIPp in Docker
 
-## 1. Setup SIPp in a Docker Container
+Build a SIPp image and run UAC/UAS tests from containers.
 
-1. Install Docker
+Related: [compiling_sipp_deb.md](compiling_sipp_deb.md) (native build), [../../devops/docker/demystify_docker.md](../../devops/docker/demystify_docker.md)
 
-    Ensure Docker is installed on your machine. You can download and install Docker from Docker's official site based on your operating system (Linux, macOS, or Windows).
+> SIPp doesn't publish an official prebuilt image. Build one from the SIPp repo (Option A, the
+> project's own Dockerfile), or use the small Debian Dockerfile below (Option B).
 
-2. Prepare SIPp Dockerfile (Optional)
+## Option A: the SIPp project's Dockerfile (static Alpine build)
 
-    While there are already SIPp Docker images available, you can create your own Dockerfile if needed. Here’s a simple **Dockerfile** for SIPp:
+```bash
+git clone https://github.com/SIPp/sipp.git && cd sipp
+git submodule update --init
+docker build -t sipp -f docker/Dockerfile .                 # add --build-arg FULL=1 for SCTP etc.
+docker run --rm sipp sipp -v
+```
 
-    Example Dockerfile for SIPp
+There's also `docker/Dockerfile.debian` (dynamic build, supports wolfSSL).
 
-    ```Dockerfile
-    # Use the official Debian Slim base image
-    FROM debian:12.5-slim
+## Option B: your own Debian-based Dockerfile
 
-    # Update package repository and install necessary dependencies
-    RUN apt-get update && \
-        apt-get install -y git build-essential autoconf automake libncurses-dev libssl-dev && \
-        rm -rf /var/lib/apt/lists/*
+```dockerfile
+FROM debian:stable-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates git build-essential cmake \
+      libncurses-dev libssl-dev libpcap-dev libsctp-dev libgsl-dev \
+ && rm -rf /var/lib/apt/lists/*
+ARG SIPP_VERSION=v3.8.1
+RUN git clone --branch "$SIPP_VERSION" --depth 1 --recurse-submodules https://github.com/SIPp/sipp.git /src
+WORKDIR /src
+RUN cmake . -DUSE_SSL=1 -DUSE_PCAP=1 -DUSE_SCTP=1 -DUSE_GSL=1 && make -j"$(nproc)"
 
-    # Clone the SIPp repository from GitHub
-    RUN git clone https://github.com/SIPp/sipp.git /sipp
+FROM debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libncurses6 libssl3t64 libpcap0.8t64 libsctp1 libgsl28 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/sipp /usr/local/bin/sipp
+WORKDIR /scenarios
+ENTRYPOINT ["sipp"]
+```
 
-    # Set working directory
-    WORKDIR /sipp
-
-    # Build SIPp from source
-    RUN ./autogen.sh && ./configure --with-openssl && make
-
-    # Expose SIPp's default SIP signaling port
-    EXPOSE 5060/udp
-
-    # Run SIPp by default
-    ENTRYPOINT ["./sipp"]
-    ```
-
-## 2. Steps to Build the Docker Image (if using a Dockerfile)
-
-- Build the Docker image with the tag 'sipp'
+> Runtime library package names change between Debian releases (e.g. `libssl3` on Debian 12,
+> `libssl3t64` on Debian 13). If the second stage fails, run `ldd /src/sipp` in the build stage to
+> see what's needed. Check <https://github.com/SIPp/sipp/releases> for the latest tag.
 
 ```bash
 docker build -t sipp .
+docker run --rm sipp -v
 ```
 
-- If you don’t want to build the image from the Dockerfile, you can skip this step and directly use a prebuilt image from Docker Hub.
+The examples below assume an image tagged `sipp` **with `sipp` as its entrypoint** (Option B).
+For the Option A image, put `sipp` after the image name: `docker run --rm sipp sipp -sn uac ...`.
 
-## 3. Pull a Prebuilt SIPp Docker Image (Optional)
+## Networking: the important part
 
-- If you prefer not to create your own image, you can use a prebuilt image from Docker Hub. For example:
+SIP puts IP addresses and ports **inside** messages (Via, Contact, SDP), so NAT between SIPp and the
+target causes confusing failures.
+
+- **Linux:** use `--network host`. SIPp then binds to real host addresses, and no port mapping is needed.
+- **Docker Desktop (Windows/macOS):** there's no real host networking. Publish every port SIPp uses
+  (signaling `-p`, media `-mp` range) and set `-i` to an address the target can reach.
+
+## Run a UAC (call generator)
 
 ```bash
-docker pull ghcr.io/sipp/sipp:latest
+docker run -it --rm --network host sipp \
+  -sn uac 192.168.1.100:5060 -m 10 -r 2
 ```
 
-## 4. Running SIPp in a Docker Container
+- `-it`: SIPp's live statistics screen needs a TTY.
+- `--rm`: remove the container when SIPp exits.
+- `-sn uac`: built-in UAC scenario (INVITE → ACK → pause → BYE).
+- `-m 10 -r 2`: 10 calls total at 2 calls per second.
 
-- Once you have the Docker image, you can start running SIPp inside a Docker container.
-
-### Example 1: Running SIPp with Default Settings
-
-- You can start SIPp using a prebuilt image directly:
+## Run a UAS (answering side)
 
 ```bash
-docker run -it --rm ghcr.io/sipp/sipp:latest -sn uac 192.168.1.100:5060
+docker run -it --rm --network host sipp -sn uas -p 5060
 ```
 
-- `-it`  # allows you to interact with the container.
-- `--rm`  # will automatically remove the container after it stops.
-- `-sn uac`  # is an example scenario (UAC - User Agent Client).
-- `192.168.1.100:5060` is the IP address and port of the SIP server you're testing against.
+## Custom scenarios
 
-### Example 2: Running Custom SIPp Scenarios
-
-- To use custom scenarios (XML scenario files), you can mount a directory from your local machine into the Docker container:
+Mount a directory with your XML (and CSV) files and reference them with `-sf`:
 
 ```bash
-docker run -it --rm -v /path/to/scenarios:/sipp/scenarios ghcr.io/sipp/sipp:latest /sipp/scenarios/your_scenario.xml -s 1001 192.168.1.100:5060
+docker run -it --rm --network host \
+  -v "$PWD/scenarios:/scenarios" \
+  sipp -sf /scenarios/my_uac.xml -s 1001 192.168.1.100:5060 -m 1
 ```
 
-- `-v /path/to/scenarios:/sipp/scenarios` # mounts the local directory containing your custom XML scenarios into the container.
-- `/sipp/scenarios/your_scenario.xml`  # is the path inside the container to your scenario file.
+Start a custom scenario from a built-in one: `docker run --rm sipp -sd uac > scenarios/my_uac.xml`.
 
-## 5. Running SIPp as a Server (SIPp UAS)
+## Logs and traces
 
-- If you want to run SIPp as a SIP server (User Agent Server), you can do it like this:
+Write SIPp's logs into a mounted directory (paths are inside the container):
 
 ```bash
-docker run -it --rm ghcr.io/sipp/sipp:latest -sn uas
+mkdir -p logs
+docker run -it --rm --network host \
+  -v "$PWD/logs:/logs" \
+  sipp -sn uac 192.168.1.100:5060 -m 10 \
+  -trace_msg -message_file /logs/messages.log \
+  -trace_err -error_file /logs/errors.log \
+  -trace_stat -stf /logs/stats.csv
+ls logs/
 ```
 
-## 6. Running SIPp as a Client (SIPp UAC)
+For packet captures, run `tcpdump`/`tshark` on the host (or in a `nicolaka/netshoot` container sharing the network).
 
-If you want to test against a server (SIPp UAC mode):
-
-```bash
-docker run -it --rm ghcr.io/sipp/sipp:latest -sn uac 192.168.1.100:5060
-```
-
-## 7. Accessing SIPp Logs and Output
-
-To collect logs or output from SIPp, you can either view the logs inside the container or map a volume to your host system:
+## Non-interactive runs (CI, scripts)
 
 ```bash
-docker run -it --rm -v /path/to/logs:/sipp/logs ghcr.io/sipp/sipp:latest -sn uac 192.168.1.100:5060 > /sipp/logs/output.log
+docker run --rm --network host sipp -sn uac 192.168.1.100:5060 -m 50 -r 5 -bg -trace_err   # -bg: background mode, no screen
+# Exit code: 0 = all calls succeeded, 1 = at least one failed
 ```

@@ -1,4 +1,8 @@
-# Uninstall Asterisk
+# Uninstalling Asterisk (Source Install)
+
+Remove an Asterisk build installed with [installing_asterisk_deb.md](installing_asterisk_deb.md).
+
+> Back up anything you want to keep first: `sudo tar czf ~/asterisk-backup-$(date +%F).tgz /etc/asterisk /var/lib/asterisk /var/spool/asterisk`
 
 ## 1. Stop the Asterisk Service
 
@@ -12,16 +16,17 @@ sudo systemctl stop asterisk
 
 If you installed Asterisk from source, there's no single package to uninstall, but you can use the original source directory to uninstall the binaries.
 
-1. **Navigate to the source directory where you compiled Asterisk (e.g., `/usr/src/asterisk-20.11.0` or the version you installed**
+1. **Go to the source directory you built from** (e.g. `/usr/src/asterisk-22.x.y`):
 
     ```bash
-    cd /usr/src/asterisk-20.11.0
+    cd /usr/src/asterisk-22.*/
     ```
 
-2. **Run the `make uninstall` command to remove the binaries**:
+2. **Remove the installed files**:
 
     ```bash
-    sudo make uninstall
+    sudo make uninstall        # binaries, modules, docs
+    # or: sudo make uninstall-all   # ALSO deletes /etc/asterisk configs, sounds, and logs
     ```
 
 3. **Clean up additional compiled files:**
@@ -40,13 +45,14 @@ sudo rm -rf /etc/asterisk
 sudo rm -rf /var/lib/asterisk 
 sudo rm -rf /var/log/asterisk 
 sudo rm -rf /var/run/asterisk 
+sudo rm -rf /var/spool/asterisk 
 sudo rm -rf /usr/lib/asterisk 
 sudo rm -rf /usr/include/asterisk
 ```
 
 ## 4. Remove Asterisk User and Group
 
-**If you created a dedicated Asterisk use and group, you can remove them:**
+**If you created a dedicated Asterisk user and group, remove them:**
 
 ```bash
 sudo userdel asterisk
@@ -55,9 +61,9 @@ sudo groupdel asterisk
 
 ## 5. Remove Dependencies (Optional)
 
-**If you want to remove dependencies that were installed for Asterisk, you can do so manually.
+**If you want to remove build dependencies, do so carefully.** Other software may need them, so review what `apt` proposes before confirming.
 
-**For example:**
+For example:
 
 ```bash
 sudo apt remove --purge libssl-dev libncurses5-dev libxml2-dev libsqlite3-dev uuid-dev
@@ -68,10 +74,12 @@ This is optional, and you can skip this step if you plan to reinstall Asterisk, 
 
 ## 6. Remove systemd service file
 
-**if a customer `asterisk.service` file was created, remove it:**
+**If a custom `asterisk.service` file was created, remove it** (`make config` may also have installed `/etc/init.d/asterisk` and `/etc/default/asterisk`):
 
 ```bash
-sudo rm -f /etc/systemd/system/asterisk.service
+sudo systemctl disable asterisk 2>/dev/null || true
+sudo rm -f /etc/systemd/system/asterisk.service /lib/systemd/system/asterisk.service
+sudo rm -f /etc/init.d/asterisk /etc/default/asterisk
 ```
 
 **Reload `systemd` to reflect the changes:**
@@ -83,5 +91,6 @@ sudo systemctl daemon-reload
 ## 7. Verify Asterisk is removed
 
 ```bash
-which asterisk
+which asterisk          # should print nothing
+ls /usr/lib/asterisk    # should not exist
 ```
